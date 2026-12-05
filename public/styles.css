@@ -616,3 +616,31 @@ html,body{max-width:100%;overflow-x:clip}
  #customer-job-dashboard .customer-actions{grid-template-columns:minmax(0,1fr)}
  #customer-job-dashboard .customer-actions button{width:100%}
 }
+
+/* Superior ProConnect Network: large linked division emblems, Bids first. */
+.proconnect-branding .brand img.approved-logo{width:72px;height:72px;flex:0 0 72px}
+.company-network-name{display:block;color:#dce4ee;font-size:11px;letter-spacing:.24em;margin-top:3px}
+.proconnect-branding .desktop-nav{gap:19px;flex-wrap:wrap}
+.proconnect-branding .hero-feature{width:100%;min-width:0}
+.proconnect-branding .hero-feature .hero-card{width:min(100%,570px)!important;max-width:570px!important;transform:none;padding:17px!important}
+.proconnect-branding .network-hero-logo{width:min(100%,420px)!important;max-width:420px!important;margin:0 auto}
+.proconnect-branding .network-entries{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding-top:12px!important}
+.proconnect-branding .network-entries .division-link{width:100%;min-width:0;display:flex;align-items:center;flex-direction:column;gap:5px;padding:8px;border:1px solid #39546f;border-radius:12px;background:#071a35;text-align:center}
+.proconnect-branding .network-entries .division-bids{grid-column:1/-1;border:2px solid #c7a354}
+.proconnect-branding .network-entries .network-entry-logo{width:min(100%,280px)!important;height:auto!important;max-width:280px!important;object-fit:contain}
+.proconnect-branding .network-entries .division-bids .network-entry-logo{width:min(100%,320px)!important;max-width:320px!important}
+.proconnect-branding .network-entries .division-link span{font-size:clamp(14px,2.5vw,20px);font-weight:900;color:#e5c879}
+.proconnect-branding .network-entries .division-link small{font-size:12px;color:#d6e5f7}
+.proconnect-branding .network-entries .division-link:hover{border-color:#e5c879;box-shadow:0 0 0 2px #e5c87933}
+.proconnect-branding .construction-lead .approved-logo{width:clamp(155px,35vw,260px)!important;height:auto!important;max-width:100%}
+@media(max-width:767px){
+ .proconnect-branding .brand img.approved-logo{width:62px!important;height:62px!important;flex-basis:62px}
+ .proconnect-branding .hero-feature{order:-1!important}
+ .proconnect-branding .hero-feature .hero-card{width:100%!important;max-width:480px!important;padding:12px!important}
+ .proconnect-branding .network-hero-emblem{padding:0!important;min-height:0!important}
+ .proconnect-branding .network-hero-logo{width:min(100%,340px)!important;max-width:340px!important}
+ .proconnect-branding .network-entries{grid-template-columns:minmax(0,1fr);gap:12px}
+ .proconnect-branding .network-entries .division-link .network-entry-logo{width:min(100%,300px)!important;max-width:300px!important}
+ .proconnect-branding .bottom-nav{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+ .proconnect-branding .bottom-nav small{font-size:clamp(7px,2vw,10px)!important}
+}

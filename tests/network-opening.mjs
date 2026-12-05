@@ -13,8 +13,10 @@ test('company identity is a non-navigation masthead separate from all three divi
  for(const logo of ['Superior_Contractor_Bids','Superior_Construction_Network','Superior_Automotive_Network'])assert.match(opening,new RegExp(logo+'\\.jpg'));
 });
 test('opening page explains contractor bids, both customer divisions and private customer contact details',()=>{
- assert.match(opening,/Discover commercial and public works opportunities/);
+ assert.match(opening,/Discover private, commercial, industrial, residential development, subcontracting and public-sector bid opportunities/);
  assert.match(opening,/Post a project, compare estimates/);
  assert.match(opening,/mechanics, detailers, towing/);
  assert.match(opening,/Only the selected professional receives it/);
 });
+
+test('bid service explicitly covers private and public-sector projects',()=>{const bids=readFileSync(new URL('../public/bid-intelligence.html',import.meta.url),'utf8');for(const category of ['Commercial &amp; private development','Industrial &amp; infrastructure','Residential &amp; multifamily','Public works &amp; subcontracting'])assert.ok(bids.includes(category));});

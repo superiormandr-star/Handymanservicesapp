@@ -23,6 +23,14 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 async function handle(req,res){
  try {
  const url=new URL(req.url,'http://localhost');const route=url.pathname;
+ if(route==='/api/admin/business-manager') {
+  const {businessManager}=require('./business-manager/proxy.cjs');
+  return businessManager(req,res,{send,body,db,surface:'proconnect-one'});
+ }
+ if(route==='/api/internal/business-manager-snapshot') {
+  const {snapshot}=require('./business-manager/snapshot.cjs');
+  return send(res,200,snapshot(db()));
+ }
  if(route==='/api/documents')req.url='/api/command/estimates'+url.search;
  if(route==='/api/auth/microsoft/callback'&&req.method==='GET'){
   try {await oneDrive.callback(url.searchParams.get('state'),url.searchParams.get('code'),{error:url.searchParams.get('error'),description:url.searchParams.get('error_description')});
@@ -160,6 +168,14 @@ async function dispatch(req,res){
  const route=new URL(req.url,'https://localhost').pathname;
  if(route.startsWith('/api/setup/'))return require('./storage-setup').storageSetup(req,res,{send});
  if((route.startsWith('/api/admin/')||route.startsWith('/api/command/')||route==='/api/documents')&&!admin(req))return send(res,401,{error:'Owner access required'});
+ if(route==='/api/internal/business-manager-snapshot') {
+  const key=process.env.MANAGER_PROXY_SECRET||'';
+  const supplied=req.headers['x-manager-proxy-secret'];
+  const digest=value=>crypto.createHash('sha256').update(value).digest();
+  if(req.method!=='GET'||key.length<32||typeof supplied!=='string'||!crypto.timingSafeEqual(digest(key),digest(supplied))) {
+   return send(res,401,{error:'Owner access required'});
+  }
+ }
  if(route==='/api/admin/preview-fixture')return require('./preview-fixture').previewFixture(req,res,{send});
  if(req.url.startsWith('/api/')&&(process.env.VERCEL||persistentStore.enabled))return persistentStore.run(req,res,seed,handle);return handle(req,res);}
 module.exports=dispatch;

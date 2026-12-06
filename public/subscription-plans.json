@@ -14,21 +14,18 @@
       "foundingPrice": "39.00",
       "regularPrice": "39.00",
       "features": [
-        "Directory visibility and access to available leads. No guaranteed leads or revenue."
+        "Searchable text-only directory listing: business name, location, and contact information. No logo, no access to customer-posted jobs or bidding, and no featured placement. No guaranteed inquiries or jobs."
       ],
-      "featuresStatus": "retained-existing-directory-copy; complete-industry-definition-pending",
+      "featuresStatus": "approved-essential-directory-listing",
       "checkoutUrl": "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-8HA54058MH7212436NL5EX3Q",
       "paypalPlanId": "P-8HA54058MH7212436NL5EX3Q",
       "checkoutEnabled": true,
       "verificationStatus": "PayPal smart-link mapped from owner dashboard screenshots; provider billing amount and renewal terms not independently verified",
       "priceSource": "Owner-approved monthly rate 2026-11-15; PayPal provider rate not independently verified",
-      "description": null,
-      "eligibility": null,
-      "usageLimits": null,
+      "description": "Searchable text-only directory listing: business name, location, and contact information. No logo, no access to customer-posted jobs or bidding, and no featured placement. No guaranteed inquiries or jobs.",
+      "eligibility": "Active, confirmed Essential subscriber. Public text-only directory listing.",
+      "usageLimits": "One text-only business listing; no logo, job-board access, bidding, featured placement or included estimate credits.",
       "missingApprovedDetails": [
-        "Complete service description",
-        "Customer eligibility and restrictions",
-        "Complete industry-specific package definition and usage limits",
         "Confirm exact plan billing amount, billing cycle, founding eligibility, and verified server-side payment activation"
       ],
       "activationEnabled": false,
@@ -108,21 +105,19 @@
       "intervalCount": 1,
       "foundingPrice": "25.00",
       "regularPrice": "25.00",
-      "features": [],
-      "featuresStatus": "missing-approved-definition",
+      "features": [
+        "Searchable text-only directory listing: business name, location, and contact information. No logo, no access to customer-posted jobs or bidding, and no featured placement. No guaranteed inquiries or jobs."
+      ],
+      "featuresStatus": "approved-essential-directory-listing",
       "checkoutUrl": "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-2K759018XE8664423NL5GR2I",
       "paypalPlanId": "P-2K759018XE8664423NL5GR2I",
       "checkoutEnabled": true,
       "verificationStatus": "PayPal smart-link mapped from owner dashboard screenshots; provider billing amount and renewal terms not independently verified",
       "priceSource": "Owner-approved monthly rate 2026-11-15; PayPal provider rate not independently verified",
-      "description": null,
-      "eligibility": null,
-      "usageLimits": null,
+      "description": "Searchable text-only directory listing: business name, location, and contact information. No logo, no access to customer-posted jobs or bidding, and no featured placement. No guaranteed inquiries or jobs.",
+      "eligibility": "Active, confirmed Essential subscriber. Public text-only directory listing.",
+      "usageLimits": "One text-only business listing; no logo, job-board access, bidding, featured placement or included estimate credits.",
       "missingApprovedDetails": [
-        "Complete service description",
-        "Customer eligibility and restrictions",
-        "Included features and benefits",
-        "Estimate and usage limits",
         "Confirm exact plan billing amount, billing cycle, founding eligibility, and verified server-side payment activation"
       ],
       "activationEnabled": false,

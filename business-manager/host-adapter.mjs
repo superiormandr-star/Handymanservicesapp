@@ -2,7 +2,7 @@ const send = (body,status=200) => Response.json(body,{
   status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}
 });
 
-export function withBusinessManager(app,{source,authorized,pages,clientScript}) {
+export function withBusinessManager(app,{source,authorized,pages,clientScript,pageAliases = {}}) {
   return {...app,async fetch(request,env,ctx) {
     const {pathname,origin} = new URL(request.url);
     if (pathname === '/business-manager.js' && ['GET','HEAD'].includes(request.method)) {
@@ -16,7 +16,7 @@ export function withBusinessManager(app,{source,authorized,pages,clientScript}) 
           !request.headers.get('content-type')?.startsWith('application/json'))) {
         return send({error:'Use the owner console to submit requests.'},403);
       }
-      if (!await authorized(request,env)) return send({error:'Owner access required.'},401);
+      if (!await authorized(request,env,ctx)) return send({error:'Owner access required.'},401);
       if (request.method === 'GET' && request.headers.get('x-manager-session') === 'check') {
         return new Response(null,{status:204,headers:{'cache-control':'private, no-store'}});
       }
@@ -27,7 +27,8 @@ export function withBusinessManager(app,{source,authorized,pages,clientScript}) 
         }
       }));
     }
-    const response = await app.fetch(request,env,ctx);
+    const alias = Object.hasOwn(pageAliases,pathname) && request.method === 'GET' ? pageAliases[pathname] : null;
+    const response = alias ? await env.ASSETS.fetch(new URL(alias,request.url)) : await app.fetch(request,env,ctx);
     if (request.method !== 'GET' || !pages.has(pathname) || !response.ok ||
         !response.headers.get('content-type')?.includes('text/html')) return response;
     return new HTMLRewriter().on('body',{element(body) {

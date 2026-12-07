@@ -6,14 +6,15 @@ import vm from 'node:vm';
 test('uses selected voice, hides foreign voices, preserves English default, and listens again after each reply', async()=>{
   const source=fs.readFileSync(new URL('../public/manager-workspace.js',import.meta.url),'utf8');
   const bind=source.slice(source.indexOf('function bindVoice('),source.indexOf('function browserPanel('));
-  const natural={voiceURI:'natural',name:'Jenny Neural',lang:'en-US'};
+  const natural={voiceURI:'natural',name:'English United States',lang:'en_US'};
+  const australia={voiceURI:'au',name:'English Australia',lang:'en_AU'};
   const german={voiceURI:'german',name:'Deutsch',lang:'de-DE'};
   const spoken=[],buttons={},prefs=new Map(),options=[];
   let recognition,picker,starts=0;
   const utterance=class { constructor(text) {this.text=text;} };
   const c={
     window:{addEventListener(){},speechSynthesis:{
-      getVoices:()=>[natural,german],addEventListener(){},speak(line){spoken.push(line);},cancel(){}
+      getVoices:()=>[australia,german,natural],addEventListener(){},speak(line){spoken.push(line);},cancel(){}
     },SpeechRecognition:class {
       constructor(){recognition=this;}
       start(){starts++; this.onstart();}

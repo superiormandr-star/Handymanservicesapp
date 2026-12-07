@@ -220,7 +220,7 @@ function bindVoice(form,entry,log,send) {
   const footnote=el('small',controls,'Voices available on this device.','muted');
   const englishVoices=()=>synth.getVoices().filter(v=>/^en(?:[-_]|$)/i.test(v.lang));
   function preferredVoice(voices) {
-    const score=v=> (/female|samantha|jenny|aria|ava|emma|serena|zira|susan|karen|tessa|allison|joanna|salli|victoria|moira|fiona|google us english/i.test(v.name)?100:0)+(/natural|neural|premium|enhanced/i.test(v.name)?40:0)+(/^en-US$/i.test(v.lang)?10:0);
+    const score=v=> (/female|samantha|jenny|aria|ava|emma|serena|zira|susan|karen|tessa|allison|joanna|salli|victoria|moira|fiona|google us english/i.test(v.name)?100:0)+(/natural|neural|premium|enhanced/i.test(v.name)?40:0)+(/^en[-_]US$/i.test(v.lang)?10:0);
     return [...voices].sort((a,b)=>score(b)-score(a))[0];
   }
   function updateVoices() {
@@ -234,7 +234,7 @@ function bindVoice(form,entry,log,send) {
     const spoken=new SpeechSynthesisUtterance(text);
     const voices=englishVoices();
     const voice = picker.value === automatic ? preferredVoice(voices) : voices.find(v=>v.voiceURI===picker.value);
-    spoken.lang=voice?.lang || recognition.lang;
+    spoken.lang=voice?.lang?.replaceAll('_','-') || recognition.lang;
     if (voice) spoken.voice=voice;
     return spoken;
   }

@@ -7,6 +7,9 @@ const now=new Date('2026-12-07T18:00:00Z');
 const active=row('OPEN-123','Del Rosa Drive Sidewalk','12/10/2026 10:00 AM');
 test('intent excludes saved bid work and matches open construction bid queries',()=>{
   assert.equal(matchesPublicBidSearch('Find open public works bids'),true);
+  assert.equal(matchesPublicBidSearch('Find open public works boots'),true);
+  assert.equal(matchesPublicBidSearch('Open public works bits'),true);
+  assert.equal(matchesPublicBidSearch('Find work boots for public works'),false);
   assert.equal(matchesPublicBidSearch('Show my saved construction bids'),false);
   assert.equal(matchesPublicBidSearch('Estimate my asphalt job'),false);
 });

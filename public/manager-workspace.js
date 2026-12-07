@@ -1,4 +1,4 @@
-import { matchesPublicBidSearch } from './manager-bid-intent.js?v=20261207';
+import { matchesPublicBidSearch } from './manager-bid-intent.js?v=voice-bids-20261207';
 import './manager-devices.js';
 import { chooseBusinessVoice, businessVoiceSettings } from './manager-business-voice.js';
 
@@ -645,6 +645,8 @@ async function chat(parent, mode) {
     const voice=form.querySelector('.voice-console');
     const talk=voice?.querySelector('.voice-orb');
     if (talk) actions.append(talk);
+    const findBids=button(actions,'Find public works bids',()=>send('Find open public works bids'),true);
+    findBids.type='button';
     const attachment=photoInput.parentElement;
     const settings=el('details',form,undefined,'manager-chat-settings');
     settingsTitle=el('summary',settings,'Photo & voice settings');

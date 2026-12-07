@@ -1,3 +1,4 @@
+import { matchesPublicBidSearch } from '../public/manager-bid-intent.js';
 import { publicBids } from './manager-public-bids.mjs';
 import { conversation, ownerActionDraft } from './manager-chat.mjs';
 import { reviewManagerPhoto } from './manager-photo.mjs';
@@ -320,6 +321,9 @@ export async function managerApi(request,env) {
     if (route === '/chat' || route === '/personal') {
       const mode = route === '/personal' ? 'personal' : 'business';
       if (mode === 'personal' && memberPath) return error('Owner access required.',403);
+      if (!memberPath && mode === 'business' && !get && matchesPublicBidSearch(data.prompt)) {
+        return json(await publicBids(data.prompt.slice(0,350)));
+      }
       const recurse = (destination,payload) => {
         const root = memberPath ? '/api/manager/members/'+account.id : '/api/manager';
         const destinationUrl = new URL(root+destination,url);

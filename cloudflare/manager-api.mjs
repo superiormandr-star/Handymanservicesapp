@@ -283,6 +283,12 @@ export async function managerApi(request,env) {
     if (account.denied) return error('An active and eligible construction membership is required.',403);
     const route = memberPath ? path.slice(path.indexOf('/',9)) : path;
     if (route === '/session' && get) return json({service:account.service});
+    if (route === '/outlook-config' && get) {
+      if (memberPath) return error('Owner access required.',403);
+      const clientId=String(env.MANAGER_OUTLOOK_CLIENT_ID || '').trim();
+      const primary='https://superior-proconnect-2.superiormandr.workers.dev';
+      return json({available:url.origin===primary && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(clientId),clientId:url.origin===primary?clientId:''});
+    }
     if (route === '/photo') {
       if (memberPath) return error('Owner access required.',403);
       if (get) return error('Method not allowed.',405);

@@ -3,6 +3,9 @@ main = "cloudflare/worker.mjs"
 keep_vars = true
 compatibility_date = "2026-11-19"
 
+[vars]
+MANAGER_OUTLOOK_CLIENT_ID = "971e0a01-b92e-4d6b-9625-688eab67e832"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

@@ -1,3 +1,4 @@
+import {matchesSupplierPricing,researchSupplierPrices} from './manager-supplier-research.mjs';
 import { matchesPublicBidSearch } from '../public/manager-bid-intent.js';
 import { publicBids } from './manager-public-bids.mjs';
 import { conversation, ownerActionDraft } from './manager-chat.mjs';
@@ -308,6 +309,11 @@ export async function managerApi(request,env) {
       if (get) return error('Method not allowed.',405);
       return json(await publicBids(typeof data.query==='string'?data.query.slice(0,350):''));
     }
+    if (route === '/supplier-prices') {
+      if (memberPath) return error('Owner access required.',403);
+      if (get) return error('Method not allowed.',405);
+      return json(await researchSupplierPrices(typeof data.query==='string'?data.query.slice(0,350):''));
+    }
     if (route === '/public-rates') {
       if (memberPath) return error('Owner access required.',403);
       if (get) return error('Method not allowed.',405);
@@ -323,6 +329,9 @@ export async function managerApi(request,env) {
       if (mode === 'personal' && memberPath) return error('Owner access required.',403);
       if (!memberPath && mode === 'business' && !get && matchesPublicBidSearch(data.prompt)) {
         return json(await publicBids(data.prompt.slice(0,350)));
+      }
+      if (!memberPath && mode === 'business' && !get && matchesSupplierPricing(data.prompt)) {
+        return json(await researchSupplierPrices(data.prompt.slice(0,350)));
       }
       const recurse = (destination,payload) => {
         const root = memberPath ? '/api/manager/members/'+account.id : '/api/manager';

@@ -1,3 +1,4 @@
+import {readResearchHtml} from './manager-research-fetch.mjs';
 const index='https://epro.sbcounty.gov/bso/view/search/external/advancedSearchBid.xhtml?openBids=true';
 const indexSource={title:'San Bernardino County ePro: Open Bids',url:index};
 const construction=/\b(?:construction|sidewalks?|pav(?:e|ing|ement)|asphalt|roadway|concrete|roof(?:ing)?|flooring|repaint|painting|drywall|remodel\w*|(?:street|roadway|bridge|pavement) rehabilitation|irrigation|fencing|tenant improvements?|bridge|storm drain|ADA ramps?)\b/i;
@@ -26,18 +27,7 @@ export function extractOpenConstructionBids(html,now=new Date(),query='') {
 }
 export async function publicBids(query,{transport=fetch,now=new Date()}={}) {
   try {
-    const response=await transport(index,{redirect:'error',signal:AbortSignal.timeout(8000)});
-    if(!response.ok||!response.headers.get('content-type')?.startsWith('text/html'))throw new Error('invalid listing');
-    const reader=response.body.getReader(), decoder=new TextDecoder();
-    let length=0,html='';
-    for(;;){
-      const {done,value}=await reader.read();
-      if(done)break;
-      length+=value.byteLength;
-      if(length>1_500_000){await reader.cancel();throw new Error('listing too large');}
-      html+=decoder.decode(value,{stream:true});
-    }
-    html+=decoder.decode();
+    const html=await readResearchHtml(index,transport);
     if(!html.includes('Bid Opening Date')||!html.includes('bidSearchResultsForm'))throw new Error('unrecognized listing');
     const bids=extractOpenConstructionBids(html,now,query);
     return bids.length ?

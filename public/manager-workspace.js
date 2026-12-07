@@ -400,20 +400,7 @@ function requestsSupplierResearch(prompt) {
 }
 
 async function supplierResearch(prompt) {
-  const result=await legacy({action:'web-search',prompt});
-  const sources=[];
-  for (const item of (Array.isArray(result.searchResults) ? result.searchResults : [])) {
-    if (sources.length>=5) break;
-    try {
-      const url=new URL(item?.url);
-      if (!['https:','http:'].includes(url.protocol) || url.username || url.password ||
-          sources.some(source=>source.url===url.href)) continue;
-      sources.push({title:String(item.title || url.hostname).slice(0,180),
-        description:String(item.description || '').slice(0,260),url:url.href});
-    } catch {}
-  }
-  return sources.length ? {reply:'I found '+sources.length+' public sources. Price and availability aren’t confirmed unless a source says so.',sources} :
-    {reply:'I didn’t find a public source for that search. Give me the exact material or part number and the city to narrow it down.'};
+  return api('/supplier-prices',{data:{query:prompt.slice(0,350)}});
 }
 
 async function mountOutlook(parent,entry) {
@@ -608,7 +595,7 @@ async function chat(parent, mode) {
       else if (supplierRequest) indicate('Looking up public supplier sources…');
       const result = attached ? await api('/photo',{data:{prompt,image:prepared}}) : bidLookup ? await api('/public-bids',{data:{query:prompt.slice(0,350)}}) : supplierRequest ? await supplierResearch(prompt) :
         browserRequest || rateRequest ? await api('/public-rates',{data:browserRequest?{url:browserRequest[1]}:{}}) :
-        browserStatusRequest ? {reply:'I can look up open construction bids on San Bernardino County ePro and check California DIR wage determinations. I can’t control Chrome on your phone or search every website.'} :
+        browserStatusRequest ? {reply:'I can check posted Fontana road-base prices, open San Bernardino County construction bids, and California DIR wage determinations. I can’t control Chrome on your phone or search every website.'} :
         await api(path,{data:{prompt,...(personal?{history}:{})}});
       if (id !== renderId) return;
       if (!result.reply) throw new Error('The Manager returned an empty reply.');
@@ -754,18 +741,16 @@ function quantityForm(parent) {
 async function materials(parent) {
   quantityForm(parent);
   const research = el('form',panel(parent,'Search public supplier sources'));
-  field(research,'prompt','Material specification, part number or supplier location',{required:true});
+  field(research,'prompt','Example: compare road base prices in Fontana',{required:true});
   const matches = el('div',research,undefined,'records');
   submit(research,'Search suppliers',async ({prompt})=>{
-    const result = await legacy({action:'web-search',prompt});
+    const result = await supplierResearch(prompt);
     matches.replaceChildren();
-    el('p',matches,'Verify terms directly with the supplier before recording a verified price.','muted');
-    for (const item of result.searchResults) {
-      if (!/^https?:\/\//i.test(item.url)) continue;
-      const resultRow = record(matches,item.title,[item.description]);
+    el('p',matches,result.reply);
+    for (const item of result.sources || []) {
+      const resultRow = record(matches,item.title,[item.description || '']);
       link(resultRow,'Open source',item.url);
     }
-    if (!result.searchResults.length) el('p',matches,'No matching supplier sources.');
   });
   const detail = panel(parent,'Save supplier pricing');
   const form = el('form',detail);

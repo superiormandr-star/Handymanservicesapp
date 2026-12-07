@@ -396,7 +396,7 @@ async function chat(parent, mode) {
   log.setAttribute('aria-label','Conversation');
   const form = el('form',parent);
   const entry = field(form,'prompt','Message',{type:'textarea',required:true});
-  entry.maxLength = 4000;
+  if (personal || !isOwner()) entry.maxLength = 4000;
   entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or tell the Manager to save a lead.';
   let sending = false;
   function render() {
@@ -432,7 +432,7 @@ async function chat(parent, mode) {
       return result.reply;
     } catch (cause) {
       if (id !== renderId) return;
-      const message = cause.status===401 || cause.status===403 ? 'I couldn’t complete that with your current access.' : 'I couldn’t answer that right now. Try again.';
+      const message = [413,429].includes(cause.status) ? cause.message : cause.status===401 || cause.status===403 ? 'I couldn’t complete that with your current access.' : 'I couldn’t answer that right now. Try again.';
       visibleTurns.push({role:'Manager',text:message});
       render();
       return message;
@@ -907,6 +907,14 @@ async function administration(parent) {
   submit(control,'Save capacity',async data=>{
     await api('/capacity',{data});
     status('Capacity settings saved.');
+  });
+  const messageAllowance = el('form',panel(parent,'Contractor AI message allowance'));
+  el('p',messageAllowance,'Applies only to the selected contractor membership. It never applies to the private owner Manager. Resets monthly (UTC).','muted');
+  field(messageAllowance,'accountId','Membership ID',{required:true});
+  field(messageAllowance,'monthlyMessages','Monthly AI messages (0 disables member chat)',{type:'number',min:0,step:1,required:true});
+  submit(messageAllowance,'Save contractor AI allowance',async data=>{
+    await api('/chat-allowance',{data});
+    status('Contractor AI allowance saved.');
   });
   const entitlements = el('form',panel(parent,'Contractor estimate and bid entitlement'));
   field(entitlements,'accountId','Membership ID',{required:true});

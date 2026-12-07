@@ -1,4 +1,5 @@
 import { conversation } from './manager-chat.mjs';
+import { chatAllowance, reserveChat, refundChat } from './manager-chat-allowance.mjs';
 import { sessionAuthorized } from './opportunity.mjs';
 import { analyzeBidPdf, estimatePdf } from './manager-documents.mjs';
 import { calculateEstimate, cents, number, quantity, text } from './manager-estimating.mjs';
@@ -144,17 +145,17 @@ async function estimateRoutes(request,db,path,account,data) {
   const service = estimates[0]?.service ?? (account.service === 'owner' ? data.service : account.service);
   if (!services.includes(service)) return error('Choose an estimate service.');
   const record = calculateEstimate(data,service);
-  if (account.maximum_cents && record.totalCents > account.maximum_cents) return error('Estimate exceeds this membership’s project limit.',403);
+  if (account.service !== 'owner' && account.maximum_cents && record.totalCents > account.maximum_cents) return error('Estimate exceeds this membership’s project limit.',403);
   const current = estimates[0]?.revision ?? 0;
   if (current && data.revision !== current) return error('A newer revision exists. Reload before saving.',409);
   const newId = id ?? crypto.randomUUID();
   const at = now();
   const result = await run(db,`INSERT INTO spc2_manager_estimates (account_id,id,revision,service,record,created_at)
     SELECT ?,?,?,?,?,? WHERE (? > 0 AND ?=(SELECT MAX(revision) FROM spc2_manager_estimates WHERE account_id=? AND id=?))
-      OR (?=0 AND (SELECT COUNT(*) FROM spc2_manager_estimates WHERE account_id=? AND revision=1 AND created_at>=?) < ?)
+      OR (?=0 AND (?=1 OR (SELECT COUNT(*) FROM spc2_manager_estimates WHERE account_id=? AND revision=1 AND created_at>=?) < ?))
     ON CONFLICT(account_id,id,revision) DO NOTHING`,
     accountId,newId,current+1,service,JSON.stringify(record),at,current,current,accountId,newId,
-    current,accountId,at.slice(0,7),account.monthly_allowance);
+    current,Number(account.service === 'owner'),accountId,at.slice(0,7),account.monthly_allowance ?? 0);
   if (!result.meta.changes) return error(current ? 'A newer revision exists. Reload before saving.' : 'Monthly estimate allowance reached.',current ? 409 : 403);
   return json({estimate:{id:newId,revision:current+1,record}},201);
 }
@@ -275,11 +276,12 @@ export async function managerApi(request,env) {
     }
     const memberPath = path.startsWith('/members/');
     const account = memberPath ? await membership(request,db,path) :
-      await sessionAuthorized(request,env) ? {id:ownerId,service:'owner',monthly_allowance:100000,winning_fee_bps:100} : null;
+      await sessionAuthorized(request,env) ? {id:ownerId,service:'owner',winning_fee_bps:100} : null;
     if (!account) return error(memberPath ? 'Member access required.' : 'Owner sign-in required.',401);
     if (account.denied) return error('An active and eligible construction membership is required.',403);
     const route = memberPath ? path.slice(path.indexOf('/',9)) : path;
     if (route === '/session' && get) return json({service:account.service});
+    if (route === '/chat-allowance' && get && memberPath) return json({chatAllowance:await chatAllowance(db,account.id)});
     const bidUpload = route === '/bids' && !get;
     const data = get || bidUpload ? {} : JSON.parse(new TextDecoder().decode(await bytes(request,100000)));
     if (!data || Array.isArray(data) || typeof data !== 'object') return error('Invalid request.');
@@ -306,7 +308,16 @@ export async function managerApi(request,env) {
         leads:payload=>payload.name?recurse('/leads',payload):recurse('/leads'),
         materials:()=>recurse('/materials')
       });
-      return await conversation({db,ai:env.AI,account,mode,request,data,tools:mode==='personal'?{}:tools});
+      // Customer allowances are never loaded or counted on the authenticated owner routes.
+      const reserve = memberPath && !get && text(data.prompt,4000) ? await reserveChat(db,account.id) : null;
+      if (reserve?.exhausted) return error('Monthly AI message allowance reached. It resets on the first of the next month (UTC).',429);
+      let reply;
+      try {
+        reply = await conversation({db,ai:env.AI,account,mode,request,data,tools:mode==='personal'?{}:tools});
+        return reply;
+      } finally {
+        if (reserve?.month && !reply?.ok) await refundChat(db,account.id,reserve.month);
+      }
     }
     const office = await officeRoutes(request,db,route,account,data);
     if (office) return office;
@@ -369,6 +380,15 @@ export async function managerApi(request,env) {
       if (material) return json({prices:(await all(db,'SELECT * FROM spc2_manager_prices WHERE material_id=? ORDER BY recorded_at DESC,rowid DESC LIMIT 80',material[1])).map(item=>withStaleness(item))});
       return json({materials:(await listPrices(db)).map(item=>withStaleness(item))});
     }
+    if (route === '/chat-allowance' && !get) {
+      const accountId = text(data.accountId,36);
+      if (!await row(db,"SELECT id FROM spc2_applications WHERE id=? AND industry='construction' AND tier<>'essential'",accountId)) return error('Eligible contractor account not found.',404);
+      const amount = number(data.monthlyMessages,'monthly AI messages',Number.MAX_SAFE_INTEGER);
+      if (!Number.isSafeInteger(amount)) return error('Enter a whole message allowance.');
+      await run(db,`INSERT INTO spc2_manager_chat_allowances VALUES (?,?)
+        ON CONFLICT(account_id) DO UPDATE SET monthly_messages=excluded.monthly_messages`,accountId,amount);
+      return json({saved:true,chatAllowance:await chatAllowance(db,accountId)});
+    }
     if (route === '/entitlements' && !get) {
       if (!services.includes(data.service)) return error('Choose a service entitlement.');
       if (!await row(db,"SELECT id FROM spc2_applications WHERE id=? AND industry='construction' AND tier<>'essential'",text(data.accountId,36))) return error('Eligible contractor account not found.',404);
@@ -382,6 +402,7 @@ export async function managerApi(request,env) {
     }
     return error('Manager route not found.',404);
   } catch (cause) {
+    if (cause.message === 'Request exceeds the permitted file or message size.') return error('This file or message is too large to send at once. Send it in smaller sections.',413);
     if (cause instanceof SyntaxError) return error('Enter valid JSON.');
     if (/^(Enter|Use|Request|Choose|Each|Crew|The estimate|Provide|A verified|This contact|What are|Upload|Unable to extract|Review PDF|Workday)/.test(cause.message)) return error(cause.message);
     return error('Manager storage or document processing is unavailable.',503);

@@ -87,7 +87,7 @@ export async function conversation({db,ai,account,mode,request,data,tools}) {
     const [messages,memory] = await Promise.all([store('conversation'),store('memory')]);
     return send({messages:messages.reverse(),memory});
   }
-  const prompt = text(data.prompt,4000);
+  const prompt = account.service==='owner' && typeof data.prompt==='string' ? data.prompt.trim() : text(data.prompt,4000);
   if (!prompt) return send({error:'Enter a message.'},400);
   if (mode==='business' && restrictedContact(prompt)) return send({error:'This contact is excluded from Manager follow-up.'},403);
   const note = /^(?:please\s+)?(?:remember|save (?:this|to) memory)\s*[:,]?\s+(.+)$/is.exec(prompt)?.[1]?.trim();
@@ -121,7 +121,14 @@ export async function conversation({db,ai,account,mode,request,data,tools}) {
   ];
   let modelResponse;
   try { modelResponse = await callModel(ai,messages,1000); }
-  catch { return send({error:'I can’t answer right now. Try again in a moment.'},503); }
+  catch (cause) {
+    const detail=String(cause?.message || '');
+    if (/context (?:window|length)|too many (?:input )?tokens|input.{0,30}too (?:long|large)/i.test(detail))
+      return send({error:'This message is too large for the AI model to read at once. Send one section at a time.'},413);
+    if (cause?.status === 429 || /rate limit|quota exceeded|daily (?:limit|allocation)/i.test(detail))
+      return send({error:'Cloudflare AI is at its usage limit. This is a hosting limit, not a subscription limit for your account.'},429);
+    return send({error:'The AI provider is temporarily unavailable. Try again in a moment.'},503);
+  }
   let reply = text(modelResponse?.response,9000);
   if (!reply) return send({error:'The AI provider returned an empty response.'},502);
   const candidate = reply.replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi,'');

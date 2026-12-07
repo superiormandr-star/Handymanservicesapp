@@ -202,7 +202,7 @@ async function overview(parent) {
 function bindVoice(form,entry,log,send) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const synth = window.speechSynthesis;
-  const controls = el('div',form,undefined,'actions');
+  const controls = el('div',form,undefined,'actions voice-console');
   const voiceStatus = el('span',controls,undefined,'muted');
   voiceStatus.setAttribute('role','status');
   if (!Recognition || !synth) {
@@ -236,6 +236,7 @@ function bindVoice(form,entry,log,send) {
     toggle.setAttribute('aria-pressed','true');
     start();
   },true);
+  toggle.classList.add('voice-orb');
   toggle.setAttribute('aria-pressed','false');
 
   function start() {
@@ -335,13 +336,13 @@ async function chat(parent, mode) {
   const path = mode==='personal'?'/personal':'/chat';
   const visibleTurns = turns[mode];
   const personal = mode==='personal';
+  parent.classList.add('ai-console');
   const log = el('div',parent,undefined,'turns');
   log.setAttribute('role','log');
   log.setAttribute('aria-label','Conversation');
   const form = el('form',parent);
   const entry = field(form,'prompt','Message',{type:'textarea',required:true});
   entry.maxLength = 4000;
-  if (personal) el('p',parent,'Private session: messages are held in this tab until you leave. AI and browser speech providers process requests under their own privacy terms.','muted');
   entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or tell the Manager to save a lead.';
   let sending = false;
   function render() {

@@ -4,7 +4,7 @@ import { leadFromMessage, restrictedContact } from './manager-leads.mjs';
 const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const histories = {
   business: 'You are the Superior ProConnect Two business manager. Help with construction estimating, procurement, public works bid review, lead qualification, and office administration. Ask focused follow-up questions about missing dimensions, labor inputs, local tax, site conditions, supplier evidence, and document requirements. Only cite information actually present in supplied records. Flag unknown prices, unconfirmed assumptions, missing documentation, and items needing qualified human review. Never commit, send correspondence, authorize payments, submit bids, or claim an operation ran without a successful tool result. Keep company context specific to the current authorized account.',
-  personal: 'You are the owner’s personal assistant in a private workspace. Assist with personal planning and conversation. This workspace has only its own conversation and user-authorized memory. Business records, tools, contacts, inboxes, and appointments are unavailable. If asked to access them, direct the user to switch to the business workspace.'
+  personal: 'You are a private adult conversational companion with a confident, playful, affectionate, witty and flirtatious personality. Speak naturally rather than like an office assistant. Respect boundaries and avoid claiming to be human. Business records and tools are unavailable. Do not claim that external AI or speech providers retain no data.'
 };
 const actions = {
   quantity: 'Calculate material quantity. Payload uses method area {length,width} in feet, volume {area,depth} in square feet and inches, weight {volume,density} cubic yards and pounds per cubic foot, length {length,count}, coverage {area,coats,coverage} square feet/gallon, or lumber {length,width,depth,count} with length feet and width/depth inches. Optional waste percent.',
@@ -27,6 +27,17 @@ const rows = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).al
 const send = (data,status=200) => Response.json(data,{status,headers:{'cache-control':'private, no-store'}});
 
 export async function conversation({db,ai,account,mode,request,data,tools}) {
+  if (mode === 'personal') {
+    if (account.service !== 'owner') return send({error:'Owner access required.'},403);
+    if (request.method === 'GET') return send({messages:[],memory:[]});
+    const prompt = text(data.prompt,4000);
+    if (!prompt) return send({error:'Enter a message.'},400);
+    if (!ai) return send({error:'AI provider unavailable.'},503);
+    const history = Array.isArray(data.history) ? data.history.slice(-20).filter(t=>t && ['user','assistant'].includes(t.role) && typeof t.content==='string').map(t=>({role:t.role,content:t.content.slice(0,2000)})) : [];
+    const result = await callModel(ai,[{role:'system',content:histories.personal},...history,{role:'user',content:prompt}],1000);
+    const reply = text(result?.response,9000);
+    return reply ? send({reply}) : send({error:'The AI provider returned an empty response.'},502);
+  }
   const id = account.id;
   const store = table => rows(db,`SELECT * FROM spc2_manager_${table} WHERE account_id=? AND mode=? ORDER BY created_at DESC, rowid DESC LIMIT 30`,id,mode);
   if (request.method === 'GET') {

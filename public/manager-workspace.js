@@ -574,6 +574,7 @@ async function estimates(parent) {
       if (!revisions.open || revisions.children.length>1) return;
       try {
         const history = await api('/estimates/'+item.id);
+        if (history.estimates.length>1) revisionComparison(revisions,history.estimates);
         for (const revision of history.estimates) {
           const actions = el('div',revisions,undefined,'actions');
           el('p',actions,'Revision '+revision.revision+' · '+money(revision.record.totalCents)+' · '+revision.created_at.slice(0,10));
@@ -582,6 +583,32 @@ async function estimates(parent) {
       } catch (cause) { status(cause.message); }
     };
   }
+}
+
+function revisionComparison(parent,revisions) {
+  const comparison = panel(parent,'Compare estimate revisions');
+  const options = revisions.map(item=>[String(item.revision),'Revision '+item.revision]);
+  const grid = el('div',comparison,undefined,'grid');
+  const from = field(grid,'from','Earlier revision',{options,value:options[1][0]});
+  const to = field(grid,'to','Later revision',{options,value:options[0][0]});
+  const summary = el('div',comparison,undefined,'records');
+  summary.setAttribute('aria-live','polite');
+  function refresh() {
+    summary.replaceChildren();
+    const prior = revisions.find(item=>String(item.revision)===from.value).record;
+    const current = revisions.find(item=>String(item.revision)===to.value).record;
+    const change = current.totalCents-prior.totalCents;
+    record(summary,'Project total',[money(prior.totalCents)+' → '+money(current.totalCents),'Change '+money(change)]);
+    for (const [key,title] of [['scope','Scope of work'],['paymentTerms','Payment terms'],['completion','Estimated completion'],['materials','Materials']]) {
+      if (String(prior[key])!==String(current[key])) record(summary,title,['Earlier · '+prior[key],'Later · '+current[key]]);
+    }
+    if (prior.lines && current.lines && JSON.stringify(prior.lines)!==JSON.stringify(current.lines)) {
+      const labels = lines=>lines.map(item=>item.name+' · '+Number(item.orderQuantity.toFixed(4))+' '+item.unit+' · '+money(item.totalCents)).join('\n');
+      record(summary,'Itemized costs',['Earlier\n'+labels(prior.lines),'Later\n'+labels(current.lines)]);
+    }
+  }
+  from.onchange = to.onchange = refresh;
+  refresh();
 }
 
 async function documents(parent) {

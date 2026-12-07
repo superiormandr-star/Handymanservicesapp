@@ -43,6 +43,11 @@ export function quantity(input) {
   return { quantity: amount, wasteQuantity: amount * waste / 100, orderQuantity: amount * (1 + waste / 100), unit };
 }
 
+function roundCents(value) {
+  // Correct binary floating-point drift at a half-cent boundary.
+  return Math.round(value + Number.EPSILON * Math.max(1,Math.abs(value)));
+}
+
 export function calculateEstimate(input, service) {
   const title = text(input.title, 160);
   const scope = text(input.scope, 5000);
@@ -70,16 +75,16 @@ export function calculateEstimate(input, service) {
     if (labor && (!Number.isInteger(crew) || crew < 1)) throw new Error('Crew size must be a positive whole number.');
     const orderQuantity = units * (1 + waste / 100);
     return {name,type,unit,quantity:units,waste,orderQuantity,unitCents,crew,taxable:line.taxable === true,
-      totalCents:Math.round(orderQuantity * unitCents), pricingBasis:text(line.pricingBasis, 200) || 'User-supplied estimate input'};
+      totalCents:roundCents(orderQuantity * unitCents), pricingBasis:text(line.pricingBasis, 200) || 'User-supplied estimate input'};
   });
   const directCents = lines.reduce((sum,line) => sum + line.totalCents, 0);
   if (!Number.isSafeInteger(directCents) || directCents > 10000000000) throw new Error('The estimate exceeds the supported calculation range.');
-  const taxCents = Math.round(lines.reduce((sum,line) => sum + (line.taxable ? line.totalCents : 0), 0) * number(input.tax ?? 0, 'tax percentage', 100) / 100);
-  const overheadCents = Math.round(directCents * number(input.overhead ?? 0, 'overhead percentage', 100) / 100);
-  const contingencyCents = Math.round((directCents + overheadCents) * number(input.contingency ?? 0, 'contingency percentage', 100) / 100);
+  const taxCents = roundCents(lines.reduce((sum,line) => sum + (line.taxable ? line.totalCents : 0), 0) * number(input.tax ?? 0, 'tax percentage', 100) / 100);
+  const overheadCents = roundCents(directCents * number(input.overhead ?? 0, 'overhead percentage', 100) / 100);
+  const contingencyCents = roundCents((directCents + overheadCents) * number(input.contingency ?? 0, 'contingency percentage', 100) / 100);
   const margin = number(input.margin ?? 0, 'profit margin percentage', 99);
   const basis = directCents + overheadCents + contingencyCents;
-  const profitCents = Math.round(basis * margin / (100 - margin));
+  const profitCents = roundCents(basis * margin / (100 - margin));
   const totalCents = basis + profitCents + taxCents;
   const laborHours = lines.reduce((sum,line) => sum + (line.crew ? line.quantity : 0), 0);
   const shiftHours = number(input.shiftHours ?? 8, 'workday in hours', 24);

@@ -21,6 +21,9 @@ test('Manager generates an estimate PDF and extracts excerpts for review',async(
   assert.equal(small.totalCents,131450);
   assert.equal(small.lines,undefined);
   assert.equal(premium.lines.length,2);
+  const halfCent = calculateEstimate({...draft,margin:0,tax:0,overhead:0,contingency:0,
+    lines:[{type:'material',name:'Mix',unit:'yd',quantity:1.005,unitPrice:1}]},'premium');
+  assert.equal(halfCent.totalCents,101);
   const pdf=await estimatePdf(small,1);
   const review=await analyzeBidPdf(pdf);
   assert.equal(review.pages,1);

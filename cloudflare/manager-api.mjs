@@ -172,6 +172,8 @@ const loadFields = ['complexity','activeBids','revisions','deadlines','engineerC
 const loadWeights = [3,3,2,4,2,2,1];
 const withinCapacity = `(
  (SELECT workload_limit FROM spc2_manager_capacity WHERE id=1)>=?+(SELECT COALESCE(SUM(weight),0) FROM spc2_manager_assignments WHERE status='active')
+ AND (SELECT account_limit FROM spc2_manager_capacity WHERE id=1)>0
+ AND (SELECT COUNT(DISTINCT account_id) FROM spc2_manager_assignments WHERE status='active')<=(SELECT account_limit FROM spc2_manager_capacity WHERE id=1)
  AND ((SELECT COUNT(DISTINCT account_id) FROM spc2_manager_assignments WHERE status='active')<(SELECT account_limit FROM spc2_manager_capacity WHERE id=1)
  OR EXISTS (SELECT 1 FROM spc2_manager_assignments WHERE account_id=? AND status='active'))
 )`;

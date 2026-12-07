@@ -42,14 +42,22 @@ test('open-ended chat is not given a command schema',async()=>{
   assert.doesNotMatch(system[0],/Available operations:/);
 });
 
-test('explicit back-office actions still invoke authorized tools',async()=>{
+test('owner back-office write requests become review cards without invoking a write',async()=>{
   const {ask,system}=harness(['{"action":"task","payload":{"title":"Review invitation","kind":"task"}}']);
-  const result=await ask('Save a task for me to review the invitation.',{tools:{task:async payload=>{
-    assert.equal(payload.title,'Review invitation');
-    return Response.json({task:payload});
-  }}});
-  assert.match(result.reply,/Saved task/);
+  const result=await ask('Save a task for me to review the invitation.',{tools:{task:()=>assert.fail('owner chat must not write')}});
+  assert.match(result.reply,/Nothing was saved/);
+  assert.equal(result.actionDraft.kind,'task');
+  assert.equal(result.actionDraft.payload.title,'Review invitation');
   assert.match(system[0],/Available operations:/);
+});
+
+test('directly parsed owner lead requests cannot bypass review',async()=>{
+  const {ask,system}=harness();
+  const result=await ask('Save lead name: Acme; location: Fontana; job: Painting a shop; source: Saved note',{tools:{leads:()=>assert.fail('owner chat must not write')}});
+  assert.match(result.reply,/Nothing was saved/);
+  assert.equal(result.actionDraft.kind,'lead');
+  assert.equal(result.actionDraft.payload.name,'Acme');
+  assert.equal(system.length,0);
 });
 
 test('personal chat stays owner-only and does not persist turns',async()=>{

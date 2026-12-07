@@ -1,4 +1,4 @@
-import { browserCommand } from './manager-devices.js';
+import './manager-devices.js';
 import { chooseBusinessVoice, businessVoiceSettings } from './manager-business-voice.js';
 
 const $ = selector => document.querySelector(selector);
@@ -32,9 +32,9 @@ function button(parent,label,action,quiet=false) {
   const item = el('button',parent,label,quiet?'quiet':undefined);
   if (action) {
     item.type = 'button';
-    item.onclick = async () => {
+    item.onclick = async event => {
       item.disabled = true;
-      try { await action(); }
+      try { await action(event); }
       catch (cause) { status(cause.message); }
       finally { item.disabled = false; }
     };
@@ -364,42 +364,6 @@ function bindVoice(form,entry,log,send,mode='business') {
   };
 }
 
-function browserPanel(parent,entry) {
-  const detail=panel(parent,'Browser');
-  const connection=el('p',detail,'Checking for the Chrome companion…','muted');
-  const controls=el('div',detail,undefined,'actions');
-  const form=el('form',detail);
-  field(form,'url','Website address',{type:'url',required:true});
-  submit(form,'Open in connected Chrome',async ({url})=>{
-    const result=await browserCommand('open',url);
-    if (!result?.opened) throw new Error(result?.error || 'Connect the Chrome companion first.');
-    connection.textContent='Opened in your Chrome profile.';
-  });
-  button(controls,'Get shared page',loadDraft,true);
-  link(controls,'Connect a browser or phone','/manager-connect');
-  form.hidden=true;
-  controls.firstChild.hidden=true;
-  async function loadDraft() {
-    const result=await browserCommand('draft');
-    if (!result?.draft) throw new Error(result?.error || 'There is no shared page in this browser yet.');
-    const {title,url,selection}=result.draft;
-    const draft=['Review this page',title,url,selection].filter(Boolean).join('\n');
-    entry.value=[entry.value,draft].filter(Boolean).join('\n\n').slice(0,4000);
-    entry.focus();
-    connection.textContent='Added the shared page to your message draft.';
-  }
-  browserCommand('status').then(result=>{
-    connection.textContent=result?.connected?'Connected to this Chrome profile.':'Chrome companion is available for desktop Chrome.';
-    form.hidden=!result?.connected;
-    controls.firstChild.hidden=!result?.connected;
-    if (result?.connected && location.hash==='#browser-share' && detail.isConnected) {
-      detail.open=true;
-      history.replaceState(null,'',location.pathname+location.search);
-      loadDraft().catch(cause=>{connection.textContent=cause.message;});
-    }
-  });
-}
-
 async function preparePhoto(file) {
   if (!/^(?:image\/(?:jpeg|png|webp))$/i.test(file.type) || file.size>20*1024*1024) {
     throw new Error('Choose a JPG, PNG, or WebP photo under 20 MB.');
@@ -460,7 +424,7 @@ async function chat(parent, mode) {
   const form = el('form',parent);
   const entry = field(form,'prompt','Message',{type:'textarea',required:true});
   if (personal || !isOwner()) entry.maxLength = 4000;
-  entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or tell the Manager to save a lead.';
+  entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or ask for a lead draft.';
   let sending=false, readReply, photo, photoInput, photoNote, settingsTitle, pendingText='';
   const canUsePhoto=isOwner() && !personal;
   if (canUsePhoto) parent.classList.add('business-conversation');
@@ -510,6 +474,27 @@ async function chat(parent, mode) {
           open.target='_blank';
           open.rel='noopener noreferrer';
           if(source.description) el('p',result,source.description,'muted');
+        }
+      }
+      if (canUsePhoto && ['lead','task'].includes(turn.actionDraft?.kind)) {
+        const draft=turn.actionDraft;
+        const area=el('div',item,undefined,'record');
+        el('strong',area,draft.kind==='lead'?'Review lead':'Review internal task');
+        const labels={name:'Name',business:'Business',contact:'Contact',location:'Location',description:'Work',source:'Source',
+          followUp:'Follow-up',notes:'Notes',value:'Value',kind:'Type',title:'Title',details:'Details',dueAt:'Due',bidId:'Related bid ID',urgent:'Urgent'};
+        for (const [key,value] of Object.entries(draft.payload)) {
+          if (value!=='' && value!==false && Object.hasOwn(labels,key))
+            el('p',area,labels[key]+': '+(value===true?'Yes':value));
+        }
+        if (turn.actionSaved) el('p',area,'Saved by you. No message was sent.');
+        else {
+          const revision=renderId;
+          button(area,draft.kind==='lead'?'Approve and save lead':'Approve and save task',async event=>{
+            if (!event.isTrusted) return;
+            await api(draft.kind==='lead'?'/leads':'/tasks',{data:draft.payload});
+            turn.actionSaved=true;
+            if (revision===renderId) render();
+          },true);
         }
       }
       if (canUsePhoto && turn.estimatePreview) {
@@ -569,13 +554,9 @@ async function chat(parent, mode) {
         if (id!==renderId) return;
         indicate('Reviewing your photo…');
       } else if (supplierRequest) indicate('Looking up public supplier sources…');
-      else if (browserRequest || browserStatusRequest) indicate('Checking your browser connection…');
-      const result = attached ? await api('/photo',{data:{prompt,image:prepared}}) : supplierRequest ? await supplierResearch(prompt) : browserStatusRequest ? await browserCommand('status').then(outcome=>({reply:outcome?.connected?'Yes, boss. Your Chrome companion is connected. Tell me which website to open.':'I have a Chrome companion feature, but it is not currently connected. I can also search public supplier sources through my research tools.'})) : browserRequest
-        ? await browserCommand('open',browserRequest[1]).then(outcome=>({
-          reply:outcome?.opened?'Opened the website in your connected Chrome profile.':
-            outcome?.error || 'Connect the desktop Chrome companion from Phone & browser to open that site.'
-        }))
-        : await api(path,{data:{prompt,...(personal?{history}:{})}});
+      const result = attached ? await api('/photo',{data:{prompt,image:prepared}}) : supplierRequest ? await supplierResearch(prompt) :
+        browserRequest || browserStatusRequest ? {reply:'I use approved public sources only. I don’t control your browser or open personal tabs or signed-in websites.'} :
+        await api(path,{data:{prompt,...(personal?{history}:{})}});
       if (id !== renderId) return;
       if (!result.reply) throw new Error('The Manager returned an empty reply.');
       if (attached && attached===photo) {
@@ -584,7 +565,7 @@ async function chat(parent, mode) {
         photoInput.onchange();
       }
       indicate('',false);
-      visibleTurns.push({role:'Manager',text:result.reply,sources:result.sources,estimatePreview:result.estimatePreview});
+      visibleTurns.push({role:'Manager',text:result.reply,sources:result.sources,estimatePreview:result.estimatePreview,actionDraft:result.actionDraft});
       render();
       return result.reply;
     } catch (cause) {
@@ -623,7 +604,6 @@ async function chat(parent, mode) {
     if (footnote) settings.append(footnote);
   }
   if (isOwner() && !personal) {
-    browserPanel(parent,entry);
     const support = panel(parent,'Existing Manager tools');
     link(support,'Open earlier conversations, reminders and approvals','/opportunity');
   }

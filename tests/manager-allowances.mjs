@@ -165,3 +165,17 @@ test('preview flags missing data and never offers a save if required facts are u
   assert.ok(estimatePreview.missing.includes('payment terms'));
   assert.ok(estimatePreview.unspecified.includes('profit margin'));
 });
+
+test('signed-in owner must separately approve a lead proposed in chat or command mode',async()=>{
+  const {call,sqlite}=await fixture();
+  const prompt='Save lead name: Review Only; location: Fontana; job: Test paving project; source: Test fixture';
+  const skipped=await call('/chat',{prompt});
+  assert.equal(skipped.status,200);
+  const {actionDraft}=await skipped.json();
+  assert.equal(actionDraft.kind,'lead');
+  assert.equal((await (await call('/command',{prompt})).json()).actionDraft.kind,'lead');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM spc2_manager_leads').get().n,0);
+  assert.equal((await call('/leads',actionDraft.payload,'anonymous')).status,401);
+  assert.equal((await call('/leads',actionDraft.payload)).status,201);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM spc2_manager_leads').get().n,1);
+});

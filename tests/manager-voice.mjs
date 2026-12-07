@@ -6,7 +6,7 @@ import { chooseBusinessVoice, businessVoiceSettings } from '../public/manager-bu
 
 test('uses selected voice, hides foreign voices, preserves English default, and listens again after each reply', async()=>{
   const source=fs.readFileSync(new URL('../public/manager-workspace.js',import.meta.url),'utf8');
-  const bind=source.slice(source.indexOf('function bindVoice('),source.indexOf('function browserPanel('));
+  const bind=source.slice(source.indexOf('function bindVoice('),source.indexOf('async function preparePhoto('));
   const natural={voiceURI:'natural',name:'English United States',lang:'en_US'};
   const australia={voiceURI:'au',name:'English Australia',lang:'en_AU'};
   const german={voiceURI:'german',name:'Deutsch',lang:'de-DE'};

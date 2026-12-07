@@ -1,4 +1,4 @@
-import { conversation } from './manager-chat.mjs';
+import { conversation, ownerActionDraft } from './manager-chat.mjs';
 import { reviewManagerPhoto } from './manager-photo.mjs';
 import { chatAllowance, reserveChat, refundChat } from './manager-chat-allowance.mjs';
 import { sessionAuthorized } from './opportunity.mjs';
@@ -386,7 +386,7 @@ export async function managerApi(request,env) {
       const prompt = text(data.prompt,4000);
       if (restrictedContact(prompt)) return error('This contact is excluded from Manager follow-up.',403);
       const lead = leadFromMessage(prompt);
-      if (lead) return json(await saveLead(db,lead));
+      if (lead) return json(ownerActionDraft('lead',lead));
       return json({continueChat:true});
     }
     const material = route.match(new RegExp('^/materials/('+idPattern+')/prices$'));

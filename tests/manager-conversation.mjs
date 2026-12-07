@@ -3,20 +3,21 @@ import assert from 'node:assert/strict';
 import { conversation } from '../cloudflare/manager-chat.mjs';
 
 function harness(replies = []) {
-  const history = [], system = [];
+  const history = [], system = [], inputs=[];
   const db = {prepare:sql=>({bind:(...args)=>({
     all:async()=>({results:sql.includes('conversation') ? [...history].reverse() : []}),
     run:async()=>{history.push({prompt:args[3],reply:args[4]});}
   })})};
   const ai={run:async(_model,{messages})=>{
     system.push(messages[0].content);
+    inputs.push(messages);
     if (!replies.length) throw new Error('Unexpected model call');
     return {response:replies.shift()};
   }};
   const ask=async (prompt,opts={})=>conversation({
     db,ai,account:{id:'owner',service:'owner'},mode:'business',request:{method:'POST'},data:{prompt},tools:{},...opts
   }).then(async response=>({status:response.status,...await response.json()}));
-  return {ask,system,history};
+  return {ask,system,history,inputs};
 }
 
 test('answers the slab follow-up without asking for dimensions again',async()=>{
@@ -64,4 +65,20 @@ test('structured tool text is never routed into casual reply',async()=>{
   const {ask}=harness(['{"action":"task","payload":{}}','Happy to help. What’s the project?']);
   const result=await ask('Guess what happened at work today');
   assert.equal(result.reply,'Happy to help. What’s the project?');
+});
+
+test('the two lines from Oscar’s screenshot receive normal answers without a provider call',async()=>{
+  const {ask,system}=harness();
+  assert.equal((await ask('hello')).reply,'Hey. What are we working on?');
+  assert.equal((await ask('okay relax')).reply,'Got it.');
+  assert.equal(system.length,0);
+});
+
+test('legacy tool chatter cannot contaminate a new reply or appear in its rewrite',async()=>{
+  const {ask,history,inputs}=harness(['The authorizedMemory is empty. Pick from server operations.','Tell me the room size and I can price the flooring.']);
+  history.push({prompt:'Old screenshot',reply:'There are no available server operations.'});
+  const result=await ask('Can you help me with flooring?');
+  assert.match(result.reply,/room size/);
+  assert.equal(inputs.length,2);
+  for (const input of inputs) assert.ok(!input.some(message=>message.role==='assistant' && /server operations/i.test(message.content)));
 });

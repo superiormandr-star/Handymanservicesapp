@@ -119,9 +119,21 @@ async function show(name) {
   status('');
   const tabs = $('#tabs');
   tabs.replaceChildren();
-  for (const item of availablePages()) {
+  const conciseTabs = name==='AI Manager' && isOwner();
+  tabs.classList.toggle('manager-compact-tabs',conciseTabs);
+  const pagesAvailable=availablePages();
+  const primary=['Overview','AI Manager','Personal'];
+  for (const item of (conciseTabs ? pagesAvailable.filter(p=>primary.includes(p)) : pagesAvailable)) {
     const tab = button(tabs,item,()=>show(item),true);
     if (name===item) tab.setAttribute('aria-current','page');
+  }
+  if (conciseTabs) {
+    const tools=el('select',tabs);
+    tools.setAttribute('aria-label','Open Manager tools');
+    const placeholder=el('option',tools,'Tools');
+    placeholder.value='';
+    for(const item of pagesAvailable.filter(p=>!primary.includes(p))) el('option',tools,item).value=item;
+    tools.onchange=()=>{ if(tools.value) show(tools.value); };
   }
   const container = $('#content');
   const body = el('div');
@@ -342,7 +354,7 @@ function bindVoice(form,entry,log,send,mode='business') {
     spoken.onerror=finish;
     watchdog=setTimeout(()=>{ finish(); synth.cancel(); },Math.min(90000,14000+spoken.text.length*100));
     try { synth.speak(spoken); } catch { finish(); }
-    log.scrollTop=log.scrollHeight;
+    if (personalVoice) log.scrollTop=log.scrollHeight;
   };
   return text=>{
     if (enabled) stop('Tap Talk to resume hands-free mode.');
@@ -415,6 +427,27 @@ async function preparePhoto(file) {
   }
 }
 
+function requestsSupplierResearch(prompt) {
+  return /^\s*(?:(?:please\s+)?(?:find|look up|search for|source|check)\b[\s\S]*\b(?:suppliers?|vendors?|material prices?|live stock)\b|where can i (?:buy|get|order)\b[\s\S]*\S)/i.test(prompt);
+}
+
+async function supplierResearch(prompt) {
+  const result=await legacy({action:'web-search',prompt});
+  const sources=[];
+  for (const item of (Array.isArray(result.searchResults) ? result.searchResults : [])) {
+    if (sources.length>=5) break;
+    try {
+      const url=new URL(item?.url);
+      if (!['https:','http:'].includes(url.protocol) || url.username || url.password ||
+          sources.some(source=>source.url===url.href)) continue;
+      sources.push({title:String(item.title || url.hostname).slice(0,180),
+        description:String(item.description || '').slice(0,260),url:url.href});
+    } catch {}
+  }
+  return sources.length ? {reply:'I found '+sources.length+' public sources. Price and availability aren’t confirmed unless a source says so.',sources} :
+    {reply:'I didn’t find a public source for that search. Give me the exact material or part number and the city to narrow it down.'};
+}
+
 async function chat(parent, mode) {
   const path = mode==='personal'?'/personal':'/chat';
   const visibleTurns = turns[mode];
@@ -427,8 +460,21 @@ async function chat(parent, mode) {
   const entry = field(form,'prompt','Message',{type:'textarea',required:true});
   if (personal || !isOwner()) entry.maxLength = 4000;
   entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or tell the Manager to save a lead.';
-  let sending=false, readReply, photo, photoInput, photoNote;
+  let sending=false, readReply, photo, photoInput, photoNote, pendingText='';
   const canUsePhoto=isOwner() && !personal;
+  if (canUsePhoto) parent.classList.add('business-conversation');
+  const progress=canUsePhoto ? el('p',form,undefined,'chat-progress') : null;
+  if (progress) {
+    progress.setAttribute('role','status');
+    progress.hidden=true;
+  }
+  function indicate(message, updateThread=true) {
+    if (!progress) return;
+    pendingText=message;
+    progress.textContent=message;
+    progress.hidden=!message;
+    if (updateThread) render();
+  }
   if (canUsePhoto) {
     photoInput=field(form,'photo','Attach photo or screenshot',{type:'file'});
     photoInput.accept='image/jpeg,image/png,image/webp';
@@ -440,16 +486,40 @@ async function chat(parent, mode) {
       photoNote.textContent=photo ? 'Photo selected. Add a question, then tap Send.' : 'Optional. Only sent for review when you send your message.';
     };
   }
-  function render() {
+  function render(follow=false) {
+    const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<56;
+    const oldTop=log.scrollTop;
     log.replaceChildren();
+    if (canUsePhoto && !visibleTurns.length) {
+      const welcome=el('div',log,undefined,'chat-welcome');
+      el('strong',welcome,'What are we working on?');
+      el('p',welcome,'Ask for an estimate, talk through a bid, or attach a job photo.');
+    }
     for (const turn of visibleTurns) {
       const item = el('div',log,undefined,'turn');
       item.dataset.role=turn.role;
       el('strong',item,turn.role);
       el('p',item,turn.text);
+      if (canUsePhoto && turn.sources?.length) {
+        const sources=el('ul',item,undefined,'chat-sources');
+        for (const source of turn.sources) {
+          const result=el('li',sources);
+          const open=link(result,source.title,source.url);
+          open.target='_blank';
+          open.rel='noopener noreferrer';
+          if(source.description) el('p',result,source.description,'muted');
+        }
+      }
       if (canUsePhoto && readReply && turn.role==='Manager') button(item,'Read aloud',()=>readReply(turn.text),true);
     }
-    log.scrollTop = log.scrollHeight;
+    if (pendingText) {
+      const pending=el('div',log,undefined,'turn pending-turn');
+      pending.setAttribute('aria-label','Manager is working');
+      el('strong',pending,'Manager');
+      el('p',pending,pendingText);
+    }
+    if (!canUsePhoto || nearBottom || follow) log.scrollTop=log.scrollHeight;
+    else log.scrollTop=oldTop;
   }
   async function send(prompt) {
     if (sending || (!prompt && !photo)) return;
@@ -458,11 +528,20 @@ async function chat(parent, mode) {
     const id = renderId;
     const history = personal ? visibleTurns.slice(-20).map(t=>({role:t.role==='You'?'user':'assistant',content:t.text})) : undefined;
     visibleTurns.push({role:'You',text:attached ? 'Photo attached. '+(prompt || 'What can you see?') : prompt});
-    render();
+    indicate(attached ? 'Preparing your photo…' : 'Working on your reply…',false);
+    render(true);
     try {
       const browserRequest = isOwner() && !personal && /^\s*(?:please\s+)?open\s+(https:\/\/\S+)\s*$/i.exec(prompt);
       const browserStatusRequest = isOwner() && !personal && /(?:chrome|browser|internet|web access)/i.test(prompt) && /(?:access|connect|can you|capab|have|status)/i.test(prompt) && !browserRequest;
-      const result = attached ? await api('/photo',{data:{prompt,image:await preparePhoto(attached)}}) : browserStatusRequest ? await browserCommand('status').then(outcome=>({reply:outcome?.connected?'Yes, boss. Your Chrome companion is connected. Tell me which website to open.':'I have a Chrome companion feature, but it is not currently connected. I can also search public supplier sources through my research tools.'})) : browserRequest
+      const supplierRequest=canUsePhoto && !attached && requestsSupplierResearch(prompt);
+      let prepared;
+      if (attached) {
+        prepared=await preparePhoto(attached);
+        if (id!==renderId) return;
+        indicate('Reviewing your photo…');
+      } else if (supplierRequest) indicate('Looking up public supplier sources…');
+      else if (browserRequest || browserStatusRequest) indicate('Checking your browser connection…');
+      const result = attached ? await api('/photo',{data:{prompt,image:prepared}}) : supplierRequest ? await supplierResearch(prompt) : browserStatusRequest ? await browserCommand('status').then(outcome=>({reply:outcome?.connected?'Yes, boss. Your Chrome companion is connected. Tell me which website to open.':'I have a Chrome companion feature, but it is not currently connected. I can also search public supplier sources through my research tools.'})) : browserRequest
         ? await browserCommand('open',browserRequest[1]).then(outcome=>({
           reply:outcome?.opened?'Opened the website in your connected Chrome profile.':
             outcome?.error || 'Connect the desktop Chrome companion from Phone & browser to open that site.'
@@ -475,12 +554,14 @@ async function chat(parent, mode) {
         photoInput.value='';
         photoInput.onchange();
       }
-      visibleTurns.push({role:'Manager',text:result.reply});
+      indicate('',false);
+      visibleTurns.push({role:'Manager',text:result.reply,sources:result.sources});
       render();
       return result.reply;
     } catch (cause) {
       if (id !== renderId) return;
       const message = attached ? (cause.status ? cause.message : 'I couldn’t open that photo. Try a JPG, PNG, or WebP image.') : [413,429].includes(cause.status) ? cause.message : cause.status===401 || cause.status===403 ? 'I couldn’t complete that with your current access.' : 'I couldn’t answer that right now. Try again.';
+      indicate('',false);
       visibleTurns.push({role:'Manager',text:message});
       render();
       return message;

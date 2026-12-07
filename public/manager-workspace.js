@@ -1,4 +1,5 @@
 import { browserCommand } from './manager-devices.js';
+import { chooseBusinessVoice, businessVoiceSettings } from './manager-business-voice.js';
 
 const $ = selector => document.querySelector(selector);
 const status = message => { $('#status').textContent = message; };
@@ -214,19 +215,15 @@ function bindVoice(form,entry,log,send,mode='business') {
   }
   const picker = field(form,'spokenVoice',personalVoice?'Personal reply voice':'Reply voice',{options:[['','Device default']]});
   picker.parentElement.classList.add('voice-picker');
-  const savedVoiceKey=personalVoice?'spc2-personal-reply-voice-v1':'spc2-manager-reply-voice-v3';
+  const savedVoiceKey=personalVoice?'spc2-personal-reply-voice-v2':'spc2-manager-reply-voice-v4';
   const automatic='__auto__';
   let selection=automatic;
   try { selection=localStorage.getItem(savedVoiceKey) ?? automatic; } catch {}
   const footnote=el('small',controls,'Voices available on this device.','muted');
   const englishVoices=()=>synth.getVoices().filter(v=>/^en(?:[-_]|$)/i.test(v.lang));
-  function preferredVoice(voices) {
-    const score=v=> (/female|samantha|jenny|aria|ava|emma|serena|zira|susan|karen|tessa|allison|joanna|salli|victoria|moira|fiona|google us english/i.test(v.name)?100:0)+(/natural|neural|premium|enhanced/i.test(v.name)?40:0)+(/^en[-_]US$/i.test(v.lang)?10:0);
-    return [...voices].sort((a,b)=>score(b)-score(a))[0];
-  }
   function updateVoices() {
     const voices=englishVoices();
-    picker.replaceChildren(new Option(personalVoice?'Warm English (recommended)':'Recommended',automatic),new Option('Device default (English)',''));
+    picker.replaceChildren(new Option(personalVoice?'Soft English (recommended)':'Natural U.S. English (recommended)',automatic),new Option('Device default (English)',''));
     for (const voice of voices) picker.add(new Option(voice.name+' · '+voice.lang,voice.voiceURI));
     picker.value = selection === '' || voices.some(v=>v.voiceURI===selection) ? selection : automatic;
     footnote.textContent = voices.length ? 'English voices available on this device.' : 'No English voices listed. Using the Android English default.';
@@ -234,12 +231,12 @@ function bindVoice(form,entry,log,send,mode='business') {
   function utterance(text) {
     const spoken=new SpeechSynthesisUtterance(text);
     const voices=englishVoices();
-    const voice = picker.value === automatic ? preferredVoice(voices) : voices.find(v=>v.voiceURI===picker.value);
-    spoken.lang=voice?.lang?.replaceAll('_','-') || recognition.lang;
+    const voice = chooseBusinessVoice(voices,picker.value);
+    Object.assign(spoken,businessVoiceSettings(voice));
     if (voice) spoken.voice=voice;
     if (personalVoice) {
-      spoken.rate=0.93;
-      spoken.pitch=0.95;
+      spoken.rate=0.90;
+      spoken.pitch=0.98;
     }
     return spoken;
   }
@@ -347,7 +344,11 @@ function bindVoice(form,entry,log,send,mode='business') {
     try { synth.speak(spoken); } catch { finish(); }
     log.scrollTop=log.scrollHeight;
   };
-
+  return text=>{
+    if (enabled) stop('Tap Talk to resume hands-free mode.');
+    else synth.cancel();
+    synth.speak(utterance(text.slice(0,1800)));
+  };
 }
 
 function browserPanel(parent,entry) {
@@ -386,6 +387,34 @@ function browserPanel(parent,entry) {
   });
 }
 
+async function preparePhoto(file) {
+  if (!/^(?:image\/(?:jpeg|png|webp))$/i.test(file.type) || file.size>20*1024*1024) {
+    throw new Error('Choose a JPG, PNG, or WebP photo under 20 MB.');
+  }
+  const source=URL.createObjectURL(file);
+  try {
+    const image=new Image();
+    image.src=source;
+    await image.decode();
+    const canvas=document.createElement('canvas');
+    const context=canvas.getContext('2d',{alpha:false});
+    const original=Math.max(image.naturalWidth,image.naturalHeight);
+    for (const [size,quality] of [[2048,0.88],[1600,0.82],[1200,0.8],[900,0.72]]) {
+      const scale=Math.min(1,size/original);
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      context.fillStyle='white';
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL('image/jpeg',quality);
+      if (data.length<=1000000) return data;
+    }
+    throw new Error('Crop the photo to the area you want me to review.');
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+
 async function chat(parent, mode) {
   const path = mode==='personal'?'/personal':'/chat';
   const visibleTurns = turns[mode];
@@ -398,7 +427,19 @@ async function chat(parent, mode) {
   const entry = field(form,'prompt','Message',{type:'textarea',required:true});
   if (personal || !isOwner()) entry.maxLength = 4000;
   entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or tell the Manager to save a lead.';
-  let sending = false;
+  let sending=false, readReply, photo, photoInput, photoNote;
+  const canUsePhoto=isOwner() && !personal;
+  if (canUsePhoto) {
+    photoInput=field(form,'photo','Attach photo or screenshot',{type:'file'});
+    photoInput.accept='image/jpeg,image/png,image/webp';
+    photoNote=el('small',form,'Optional. Only sent for review when you send your message.','muted');
+    photoNote.setAttribute('role','status');
+    photoInput.onchange=()=>{
+      photo=photoInput.files?.[0];
+      entry.required=!photo;
+      photoNote.textContent=photo ? 'Photo selected. Add a question, then tap Send.' : 'Optional. Only sent for review when you send your message.';
+    };
+  }
   function render() {
     log.replaceChildren();
     for (const turn of visibleTurns) {
@@ -406,20 +447,22 @@ async function chat(parent, mode) {
       item.dataset.role=turn.role;
       el('strong',item,turn.role);
       el('p',item,turn.text);
+      if (canUsePhoto && readReply && turn.role==='Manager') button(item,'Read aloud',()=>readReply(turn.text),true);
     }
     log.scrollTop = log.scrollHeight;
   }
   async function send(prompt) {
-    if (sending || !prompt) return;
+    if (sending || (!prompt && !photo)) return;
+    const attached=photo;
     sending = true;
     const id = renderId;
     const history = personal ? visibleTurns.slice(-20).map(t=>({role:t.role==='You'?'user':'assistant',content:t.text})) : undefined;
-    visibleTurns.push({role:'You',text:prompt});
+    visibleTurns.push({role:'You',text:attached ? 'Photo attached. '+(prompt || 'What can you see?') : prompt});
     render();
     try {
       const browserRequest = isOwner() && !personal && /^\s*(?:please\s+)?open\s+(https:\/\/\S+)\s*$/i.exec(prompt);
       const browserStatusRequest = isOwner() && !personal && /(?:chrome|browser|internet|web access)/i.test(prompt) && /(?:access|connect|can you|capab|have|status)/i.test(prompt) && !browserRequest;
-      const result = browserStatusRequest ? await browserCommand('status').then(outcome=>({reply:outcome?.connected?'Yes, boss. Your Chrome companion is connected. Tell me which website to open.':'I have a Chrome companion feature, but it is not currently connected. I can also search public supplier sources through my research tools.'})) : browserRequest
+      const result = attached ? await api('/photo',{data:{prompt,image:await preparePhoto(attached)}}) : browserStatusRequest ? await browserCommand('status').then(outcome=>({reply:outcome?.connected?'Yes, boss. Your Chrome companion is connected. Tell me which website to open.':'I have a Chrome companion feature, but it is not currently connected. I can also search public supplier sources through my research tools.'})) : browserRequest
         ? await browserCommand('open',browserRequest[1]).then(outcome=>({
           reply:outcome?.opened?'Opened the website in your connected Chrome profile.':
             outcome?.error || 'Connect the desktop Chrome companion from Phone & browser to open that site.'
@@ -427,12 +470,17 @@ async function chat(parent, mode) {
         : await api(path,{data:{prompt,...(personal?{history}:{})}});
       if (id !== renderId) return;
       if (!result.reply) throw new Error('The Manager returned an empty reply.');
+      if (attached && attached===photo) {
+        photo=undefined;
+        photoInput.value='';
+        photoInput.onchange();
+      }
       visibleTurns.push({role:'Manager',text:result.reply});
       render();
       return result.reply;
     } catch (cause) {
       if (id !== renderId) return;
-      const message = [413,429].includes(cause.status) ? cause.message : cause.status===401 || cause.status===403 ? 'I couldn’t complete that with your current access.' : 'I couldn’t answer that right now. Try again.';
+      const message = attached ? (cause.status ? cause.message : 'I couldn’t open that photo. Try a JPG, PNG, or WebP image.') : [413,429].includes(cause.status) ? cause.message : cause.status===401 || cause.status===403 ? 'I couldn’t complete that with your current access.' : 'I couldn’t answer that right now. Try again.';
       visibleTurns.push({role:'Manager',text:message});
       render();
       return message;
@@ -442,7 +490,7 @@ async function chat(parent, mode) {
     entry.value = '';
     await send(prompt.trim());
   });
-  bindVoice(form,entry,log,send,mode);
+  readReply=bindVoice(form,entry,log,send,mode);
   if (isOwner() && !personal) {
     browserPanel(parent,entry);
     const support = panel(parent,'Existing Manager tools');

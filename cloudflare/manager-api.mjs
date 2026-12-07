@@ -1,4 +1,5 @@
 import { conversation } from './manager-chat.mjs';
+import { reviewManagerPhoto } from './manager-photo.mjs';
 import { chatAllowance, reserveChat, refundChat } from './manager-chat-allowance.mjs';
 import { sessionAuthorized } from './opportunity.mjs';
 import { analyzeBidPdf, estimatePdf } from './manager-documents.mjs';
@@ -281,6 +282,14 @@ export async function managerApi(request,env) {
     if (account.denied) return error('An active and eligible construction membership is required.',403);
     const route = memberPath ? path.slice(path.indexOf('/',9)) : path;
     if (route === '/session' && get) return json({service:account.service});
+    if (route === '/photo') {
+      if (memberPath) return error('Owner access required.',403);
+      if (get) return error('Method not allowed.',405);
+      const photo = JSON.parse(new TextDecoder().decode(await bytes(request,1050000)));
+      if (!photo || typeof photo !== 'object' || Array.isArray(photo)) return error('Choose a photo to review.');
+      return await reviewManagerPhoto({ai:env.AI,db,accountId:account.id,data:photo});
+    }
+
     if (route === '/chat-allowance' && get && memberPath) return json({chatAllowance:await chatAllowance(db,account.id)});
     const bidUpload = route === '/bids' && !get;
     const data = get || bidUpload ? {} : JSON.parse(new TextDecoder().decode(await bytes(request,100000)));

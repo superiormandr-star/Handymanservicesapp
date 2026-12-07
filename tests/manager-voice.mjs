@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { chooseBusinessVoice, businessVoiceSettings } from '../public/manager-business-voice.js';
 
 test('uses selected voice, hides foreign voices, preserves English default, and listens again after each reply', async()=>{
   const source=fs.readFileSync(new URL('../public/manager-workspace.js',import.meta.url),'utf8');
@@ -26,7 +27,7 @@ test('uses selected voice, hides foreign voices, preserves English default, and 
     field:()=>picker={parentElement:{classList:{add(){}}},replaceChildren(...entries){options.splice(0,options.length,...entries);},add(entry){options.push(entry);}},
     button:(_p,label,fn)=>buttons[label]={fn,classList:{add(){}},setAttribute(){}},
     localStorage:{getItem:k=>prefs.get(k),setItem:(k,v)=>prefs.set(k,v)},
-    SpeechSynthesisUtterance:utterance,stopVoice:null,setTimeout,clearTimeout
+    SpeechSynthesisUtterance:utterance,chooseBusinessVoice,businessVoiceSettings,stopVoice:null,setTimeout,clearTimeout
   };
   vm.createContext(c);
   vm.runInContext(bind,c);
@@ -56,11 +57,11 @@ test('uses selected voice, hides foreign voices, preserves English default, and 
   c.bindVoice({}, {}, {}, async text=>text, 'personal');
   assert.equal(picker.value,'__auto__');
   picker.value='au'; picker.onchange();
-  assert.equal(prefs.get('spc2-personal-reply-voice-v1'),'au');
-  assert.equal(prefs.get('spc2-manager-reply-voice-v3'),'');
+  assert.equal(prefs.get('spc2-personal-reply-voice-v2'),'au');
+  assert.equal(prefs.get('spc2-manager-reply-voice-v4'),'');
   buttons['Preview voice'].fn();
   assert.equal(spoken.at(-1).voice,australia);
-  assert.equal(spoken.at(-1).pitch,0.95);
-  assert.equal(spoken.at(-1).rate,0.93);
+  assert.equal(spoken.at(-1).pitch,0.98);
+  assert.equal(spoken.at(-1).rate,0.90);
   assert.match(spoken.at(-1).text,/day going/);
 });

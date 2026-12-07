@@ -23,8 +23,16 @@ async function fixture() {
     return {bind(...args){return {first:async()=>q.get(...args)??null,all:async()=>({results:q.all(...args)}),
       run:async()=>({meta:{changes:Number(q.run(...args).changes)}})};}};
   }};
-  let fail=false, lastPrompt='';
-  const env={DB,OPPORTUNITY_OWNER_TOKEN:token,AI:{async run(_model,{messages}){
+  let fail=false, lastPrompt='', photoCalls=0;
+  const env={DB,OPPORTUNITY_OWNER_TOKEN:token,AI:{async run(model,input){
+    if (model==='@cf/moondream/moondream3.1-9B-A2B') {
+      photoCalls++;
+      assert.equal(input.task,'query');
+      assert.match(input.image,/^data:image\/png;base64,/);
+      assert.match(input.question,/drywall/);
+      return {answer:'I can see a drywall seam.'};
+    }
+    const {messages}=input;
     if(fail) throw new Error('daily allocation reached');
     lastPrompt=messages.at(-1).content;
     return {response:'Ready to help.'};
@@ -37,7 +45,7 @@ async function fixture() {
     method:data?'POST':'GET',headers:{...h,...(who==='owner'?{cookie}:who==='member'?{'x-membership-key':key}:{})},
     body:data?JSON.stringify(data):undefined
   }),env);
-  return {sqlite,DB,call,failAI:()=>{fail=true;},lastPrompt:()=>lastPrompt};
+  return {sqlite,DB,call,failAI:()=>{fail=true;},lastPrompt:()=>lastPrompt,photoCalls:()=>photoCalls};
 }
 
 test('member chat allowance is server-enforced; failed provider calls are not charged; owner chat is never metered',async()=>{
@@ -77,4 +85,21 @@ test('owner estimate can be saved while a member with zero allowance cannot crea
     lines:[{type:'material',name:'Mix',unit:'yd',quantity:1,unitPrice:100}]};
   assert.equal((await call('/estimates',estimate,'member')).status,403);
   assert.equal((await call('/estimates',estimate)).status,201);
+});
+
+test('photo review is owner-only and stores the text exchange, not the image',async()=>{
+  const {call,sqlite,photoCalls}=await fixture();
+  const prompt='What is visible near the drywall seam?';
+  const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAQAY9i8AAAAASUVORK5CYII=';
+  assert.equal((await call('/photo',{prompt,image},'member')).status,403);
+  assert.equal((await call('/photo',{prompt,image},'anonymous')).status,401);
+  assert.equal((await call('/photo',{prompt,image:'https://example.test/photo.jpg'})).status,400);
+  assert.equal(photoCalls(),0);
+  const result=await call('/photo',{prompt,image});
+  assert.equal(result.status,200);
+  assert.match((await result.json()).reply,/drywall seam/);
+  assert.equal(photoCalls(),1);
+  const record=sqlite.prepare('SELECT prompt,reply FROM spc2_manager_conversation').get();
+  assert.match(record.prompt,/^\[Photo reviewed\]/);
+  assert.doesNotMatch(JSON.stringify(record),/base64/);
 });

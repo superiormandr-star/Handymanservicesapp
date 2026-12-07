@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { conversation } from '../cloudflare/manager-chat.mjs';
+
+function harness(replies = []) {
+  const history = [], system = [];
+  const db = {prepare:sql=>({bind:(...args)=>({
+    all:async()=>({results:sql.includes('conversation') ? [...history].reverse() : []}),
+    run:async()=>{history.push({prompt:args[3],reply:args[4]});}
+  })})};
+  const ai={run:async(_model,{messages})=>{
+    system.push(messages[0].content);
+    if (!replies.length) throw new Error('Unexpected model call');
+    return {response:replies.shift()};
+  }};
+  const ask=async (prompt,opts={})=>conversation({
+    db,ai,account:{id:'owner',service:'owner'},mode:'business',request:{method:'POST'},data:{prompt},tools:{},...opts
+  }).then(async response=>({status:response.status,...await response.json()}));
+  return {ask,system,history};
+}
+
+test('answers the slab follow-up without asking for dimensions again',async()=>{
+  const {ask,system}=harness();
+  assert.equal((await ask('If I pour a 40 foot long by 30 foot wide piece of concrete, how much concrete do I need?')).reply,'How thick are you pouring the slab?');
+  const reply=(await ask('4 inches')).reply;
+  assert.match(reply,/14\.81 cubic yards/);
+  assert.match(reply,/16\.3 cubic yards with 10% extra/);
+  assert.equal(system.length,0);
+});
+
+test('uses a specified waste allowance for a complete slab question',async()=>{
+  const {ask}=harness();
+  assert.equal((await ask('How much concrete do I need for a 24 ft by 18 ft slab, 6 inches thick with 0% waste?')).reply,
+    'You need 8 cubic yards of concrete. Plan for 8 cubic yards with 0% extra.');
+});
+
+test('open-ended chat is not given a command schema',async()=>{
+  const {ask,system}=harness(['Ha. What did she say?']);
+  const result=await ask('You will not believe what my sister said today.',{tools:{task:()=>assert.fail(),estimate:()=>assert.fail()}});
+  assert.equal(result.reply,'Ha. What did she say?');
+  assert.doesNotMatch(system[0],/Available operations:/);
+});
+
+test('explicit back-office actions still invoke authorized tools',async()=>{
+  const {ask,system}=harness(['{"action":"task","payload":{"title":"Review invitation","kind":"task"}}']);
+  const result=await ask('Save a task for me to review the invitation.',{tools:{task:async payload=>{
+    assert.equal(payload.title,'Review invitation');
+    return Response.json({task:payload});
+  }}});
+  assert.match(result.reply,/Saved task/);
+  assert.match(system[0],/Available operations:/);
+});
+
+test('personal chat stays owner-only and does not persist turns',async()=>{
+  const {ask,history}=harness(['What’s up?']);
+  const denied=await ask('hello',{mode:'personal',account:{id:'member',service:'premium'}});
+  assert.equal(denied.status,403);
+  const allowed=await ask('hello',{mode:'personal'});
+  assert.equal(allowed.reply,'What’s up?');
+  assert.deepEqual(history,[]);
+});
+
+test('structured tool text is never routed into casual reply',async()=>{
+  const {ask}=harness(['{"action":"task","payload":{}}','Happy to help. What’s the project?']);
+  const result=await ask('Guess what happened at work today');
+  assert.equal(result.reply,'Happy to help. What’s the project?');
+});

@@ -137,7 +137,9 @@ async function openWorkspace() {
   session = await api('/session');
   $('#login').hidden = true;
   $('#workspace').hidden = false;
-  await show(isOwner() ? 'AI Manager' : 'Overview');
+  const voiceShortcut = new URLSearchParams(location.search).get('view') === 'talk';
+  await show(isOwner() || voiceShortcut ? 'AI Manager' : 'Overview');
+  if (voiceShortcut) $('.voice-orb')?.focus({preventScroll:false});
 }
 
 function openLogin() {
@@ -211,8 +213,11 @@ function bindVoice(form,entry,log,send) {
   }
   const picker = field(form,'spokenVoice','Reply voice',{options:[['','Device default']]});
   picker.parentElement.classList.add('voice-picker');
-  picker.parentElement.hidden=true;
-  const savedVoiceKey='spc2-manager-reply-voice-v2';
+  const savedVoiceKey='spc2-manager-reply-voice-v3';
+  const automatic='__auto__';
+  let selection=automatic;
+  try { selection=localStorage.getItem(savedVoiceKey) ?? automatic; } catch {}
+  const footnote=el('small',controls,'Voices available on this device.','muted');
   function preferredVoice(voices) {
     const english=voices.filter(v=>/^en[-_]/i.test(v.lang));
     const score=v=> (/female|samantha|jenny|aria|ava|emma|serena|zira|susan|karen|tessa|allison|joanna|salli|victoria|moira|fiona|google us english/i.test(v.name)?100:0)+(/natural|neural|premium|enhanced/i.test(v.name)?40:0)+(/^en-US$/i.test(v.lang)?10:0);
@@ -220,89 +225,124 @@ function bindVoice(form,entry,log,send) {
   }
   function updateVoices() {
     const voices=synth.getVoices();
-    const saved=picker.value || localStorage.getItem(savedVoiceKey) || '';
-    picker.replaceChildren(new Option('Device default',''));
+    picker.replaceChildren(new Option('Recommended',automatic),new Option('Device default',''));
     for (const voice of voices) picker.add(new Option(voice.name+' · '+voice.lang,voice.voiceURI));
-    picker.value=voices.some(voice=>voice.voiceURI===saved)?saved:(preferredVoice(voices)?.voiceURI || '');
-    picker.parentElement.hidden=!voices.length;
+    picker.value = selection === '' || voices.some(v=>v.voiceURI===selection) ? selection : automatic;
+    footnote.textContent = voices.length ? 'Voices available on this device.' : 'Android hasn’t provided a voice list yet.';
   }
-  updateVoices();
-  picker.onchange=()=>localStorage.setItem(savedVoiceKey,picker.value);
+  function utterance(text) {
+    const spoken=new SpeechSynthesisUtterance(text);
+    const voices=synth.getVoices();
+    const voice = picker.value === automatic ? preferredVoice(voices) : voices.find(v=>v.voiceURI===picker.value);
+    spoken.lang=voice?.lang || recognition.lang;
+    if (voice) spoken.voice=voice;
+    return spoken;
+  }
+  picker.onchange=()=>{
+    selection=picker.value;
+    try { localStorage.setItem(savedVoiceKey,selection); } catch {}
+    if (enabled) stop('Voice changed. Tap Talk to resume.');
+    else synth.cancel();
+  };
+  let enabled=false, phase='idle', pending='', voiceEpoch=0, retry, watchdog;
+  const recognition=new Recognition();
+  recognition.lang=document.documentElement.lang || 'en-US';
+  recognition.interimResults=false;
   synth.addEventListener('voiceschanged',updateVoices);
-  let listening = false, enabled = false, speaking = false, busy = false, pending = '', voiceEpoch = 0;
-  const recognition = new Recognition();
-  recognition.lang = document.documentElement.lang || 'en-US';
-  recognition.interimResults = false;
-  const toggle = button(controls,'Talk',async () => {
+  updateVoices();
+  const toggle=button(controls,'Talk',()=>{
     if (enabled) { stop(); return; }
-    enabled = true;
+    synth.cancel();
+    enabled=true;
     voiceEpoch++;
-    toggle.textContent = 'Stop';
+    toggle.textContent='Stop';
     toggle.setAttribute('aria-pressed','true');
     start();
+  },true);
+  button(controls,'Preview voice',()=>{
+    if (enabled) stop('Tap Talk to resume.');
+    else synth.cancel();
+    updateVoices();
+    const spoken=utterance('Hi. Tell me what we’re working on.');
+    spoken.onerror=()=>{ voiceStatus.textContent='This voice couldn’t play on this device. Try a different one.'; };
+    synth.speak(spoken);
   },true);
   toggle.classList.add('voice-orb');
   toggle.setAttribute('aria-pressed','false');
 
   function start() {
-    if (!enabled || listening || speaking || busy) return;
+    if (!enabled || phase!=='idle') return;
+    phase='starting';
+    voiceStatus.textContent='Opening microphone…';
     try { recognition.start(); }
-    catch { stop('Microphone could not start. Try again or type a message.'); }
+    catch { stop('The microphone couldn’t start. Tap Talk to try again.'); }
   }
   function stop(message='Microphone off.') {
-    enabled = false;
-    speaking = false;
+    enabled=false;
     voiceEpoch++;
-    pending = '';
-    if (listening) recognition.abort();
+    pending='';
+    clearTimeout(retry);
+    clearTimeout(watchdog);
+    if (['starting','listening'].includes(phase)) {
+      try { recognition.abort(); } catch {}
+    }
+    phase='idle';
     synth.cancel();
-    toggle.textContent = 'Talk';
+    toggle.textContent='Talk';
     toggle.setAttribute('aria-pressed','false');
-    voiceStatus.textContent = message;
+    voiceStatus.textContent=message;
   }
-  stopVoice = () => { synth.removeEventListener('voiceschanged',updateVoices); stop(); };
-  recognition.onstart = () => {
-    listening = true;
-    if (!enabled) recognition.abort();
-    else voiceStatus.textContent = 'Listening…';
+  const hide=()=>stop();
+  window.addEventListener('pagehide',hide);
+  stopVoice=()=>{
+    window.removeEventListener('pagehide',hide);
+    synth.removeEventListener('voiceschanged',updateVoices);
+    stop();
   };
-  recognition.onresult = event => {
-    pending = event.results[event.resultIndex][0].transcript.trim();
-    voiceStatus.textContent = 'Processing…';
+  recognition.onstart=()=>{
+    if (!enabled) { recognition.abort(); return; }
+    phase='listening';
+    voiceStatus.textContent='Listening…';
   };
-  recognition.onerror = event => {
-    if (event.error === 'aborted' || event.error === 'no-speech') return;
-    stop('Microphone unavailable. Check browser permissions and connectivity.');
+  recognition.onresult=event=>{
+    if (!enabled || phase!=='listening') return;
+    pending=Array.from(event.results).filter(result=>result.isFinal).map(result=>result[0].transcript).join(' ').trim();
   };
-  recognition.onend = async () => {
-    listening = false;
-    if (!enabled) return;
-    if (!pending) { start(); return; }
-    const prompt = pending;
-    pending = '';
-    busy = true;
-    entry.value = '';
-    const epoch = voiceEpoch;
+  recognition.onerror=event=>{
+    if (['aborted','no-speech'].includes(event.error)) return;
+    stop(event.error==='not-allowed' ? 'Allow microphone access, then tap Talk.' : 'The microphone stopped. Tap Talk to try again.');
+  };
+  recognition.onend=async()=>{
+    if (!enabled || !['starting','listening'].includes(phase)) return;
+    phase='idle';
+    if (!pending) { retry=setTimeout(start,250); return; }
+    const prompt=pending;
+    pending='';
+    entry.value='';
+    phase='waiting';
+    voiceStatus.textContent='Thinking…';
+    const epoch=voiceEpoch;
     let reply;
-    try { reply = await send(prompt); }
-    catch (cause) { reply = cause.message; }
-    finally { busy = false; }
-    if (!enabled || epoch !== voiceEpoch || !reply) return;
-    const spoken = new SpeechSynthesisUtterance(reply.slice(0,1800));
-    const availableVoices=synth.getVoices();
-    const selectedVoice=availableVoices.find(voice=>voice.voiceURI===picker.value) || preferredVoice(availableVoices);
-    spoken.rate=0.96;
-    spoken.pitch=1.06;
-    if (selectedVoice) spoken.lang=selectedVoice.lang;
-    if (selectedVoice) spoken.voice=selectedVoice;
-    speaking = true;
-    voiceStatus.textContent = 'Speaking…';
-    spoken.onend = () => { speaking = false; if (voiceEpoch === epoch) start(); };
-    spoken.onerror = () => { if (voiceEpoch === epoch) stop('Spoken audio unavailable. Read the response above.'); };
-    synth.speak(spoken);
-    log.scrollTop = log.scrollHeight;
+    try { reply=await send(prompt); }
+    catch { reply='I couldn’t answer that. Try again.'; }
+    if (!enabled || epoch!==voiceEpoch) return;
+    if (!reply) { phase='idle'; start(); return; }
+    phase='speaking';
+    voiceStatus.textContent='Speaking…';
+    const spoken=utterance(reply.slice(0,1800));
+    const finish=()=>{
+      if (!enabled || epoch!==voiceEpoch || phase!=='speaking') return;
+      clearTimeout(watchdog);
+      phase='idle';
+      start();
+    };
+    spoken.onend=finish;
+    spoken.onerror=finish;
+    watchdog=setTimeout(()=>{ finish(); synth.cancel(); },Math.min(90000,14000+spoken.text.length*100));
+    try { synth.speak(spoken); } catch { finish(); }
+    log.scrollTop=log.scrollHeight;
   };
-  window.onpagehide = () => stop();
+
 }
 
 function browserPanel(parent,entry) {
@@ -386,9 +426,10 @@ async function chat(parent, mode) {
       return result.reply;
     } catch (cause) {
       if (id !== renderId) return;
-      visibleTurns.push({role:'Manager',text:cause.message});
+      const message = cause.status===401 || cause.status===403 ? 'I couldn’t complete that with your current access.' : 'I couldn’t answer that right now. Try again.';
+      visibleTurns.push({role:'Manager',text:message});
       render();
-      return cause.message;
+      return message;
     } finally { sending = false; }
   }
   submit(form,'Send',async ({prompt}) => {

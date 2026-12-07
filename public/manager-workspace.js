@@ -418,7 +418,8 @@ async function chat(parent, mode) {
     render();
     try {
       const browserRequest = isOwner() && !personal && /^\s*(?:please\s+)?open\s+(https:\/\/\S+)\s*$/i.exec(prompt);
-      const result = browserRequest
+      const browserStatusRequest = isOwner() && !personal && /(?:chrome|browser|internet|web access)/i.test(prompt) && /(?:access|connect|can you|capab|have|status)/i.test(prompt) && !browserRequest;
+      const result = browserStatusRequest ? await browserCommand('status').then(outcome=>({reply:outcome?.connected?'Yes, boss. Your Chrome companion is connected. Tell me which website to open.':'I have a Chrome companion feature, but it is not currently connected. I can also search public supplier sources through my research tools.'})) : browserRequest
         ? await browserCommand('open',browserRequest[1]).then(outcome=>({
           reply:outcome?.opened?'Opened the website in your connected Chrome profile.':
             outcome?.error || 'Connect the desktop Chrome companion from Phone & browser to open that site.'

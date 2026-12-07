@@ -138,6 +138,17 @@ async function ownJobRequest(path,key,data){
  if(!response.ok)throw Error(out.error||'Job request failed.');
  return out;
 }
+// Same platform guidelines for every customer-facing estimate, before selection.
+function renderPrivateEstimateCards(item){
+ if(!item.bids.length)return '<p class="customer-note">No verified estimates yet. Pending payment requests are not delivered as bids. Check back using this private link.</p>';
+ const guidelines='<aside class="estimate-guidelines" aria-label="ProConnect estimate guidelines">'+
+  '<strong>ProConnect guidelines</strong><p>Customers and professionals are welcome to share positive or negative feedback with Superior ProConnect.</p>'+
+  '<a href="/standards.html" target="_blank" rel="noopener noreferrer">Read the full guidelines</a></aside>';
+ return '<h4>Private estimates</h4>'+item.bids.map(b=>'<article class="customer-bid-card"><h4>'+
+  escapeHtml(b.professional.name)+'</h4><p>'+escapeHtml(b.professional.city||'')+'</p><strong>'+
+  new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(b.amount)+'</strong><p>'+
+  escapeHtml(b.scope)+'</p>'+guidelines+((item.status==='open')?'<button type="button" class="btn btn-outline" data-decline-bid="'+escapeHtml(b.id)+'">Decline</button><button type="button" class="btn btn-primary" data-select-private-bid="'+escapeHtml(b.id)+'">Select this professional</button>':'')+'</article>').join('');
+}
 async function showPrivateJob(){
  const match=privateJobPath();
  if(!match)return jobMessage('Your private management link is incomplete.',true,'#customer-dashboard-status');
@@ -152,12 +163,7 @@ async function showPrivateJob(){
    ' · '+item.receivedEstimates+' received estimates · '+
    item.remainingSlots+' slot(s) available or reserved · '+item.status.toUpperCase();
   const node=$('#customer-job-bids');
-  if(item.bids.length){
-   node.innerHTML='<h4>Private estimates</h4>'+item.bids.map(b=>'<article class="customer-bid-card"><h4>'+
-    escapeHtml(b.professional.name)+'</h4><p>'+escapeHtml(b.professional.city||'')+'</p><strong>'+
-    new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(b.amount)+'</strong><p>'+
-    escapeHtml(b.scope)+'</p>'+((item.status==='open')?'<button type="button" class="btn btn-outline" data-decline-bid="'+escapeHtml(b.id)+'">Decline</button><button type="button" class="btn btn-primary" data-select-private-bid="'+escapeHtml(b.id)+'">Select this professional</button>':'')+'</article>').join('');
-  }else node.innerHTML='<p class="customer-note">No verified estimates yet. Pending payment requests are not delivered as bids. Check back using this private link.</p>';
+  node.innerHTML=renderPrivateEstimateCards(item);
   if(item.selectedProfessional)node.innerHTML+='<p class="customer-selected"><strong>You selected: '+escapeHtml(item.selectedProfessional.name)+'</strong><br>'+
    escapeHtml(item.selectedProfessional.phone||'No phone listed')+'<br>'+
    (item.selectedProfessional.website?'<a href="'+escapeHtml(item.selectedProfessional.website)+'" rel="noopener noreferrer" target="_blank">Professional website</a>':'')+

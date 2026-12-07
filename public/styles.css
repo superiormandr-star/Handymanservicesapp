@@ -698,3 +698,8 @@ html,body{max-width:100%;overflow-x:clip}
  .proconnect-branding .network-opening-actions .btn{justify-content:center;min-width:0;max-width:100%;text-align:center}
 }
 @media(max-width:360px){.proconnect-branding .network-masthead-logo{width:100px}.proconnect-branding .network-identity h1{font-size:23px!important}}
+
+
+.customer-bid-card .estimate-guidelines{margin:.75rem 0;padding:.65rem .8rem;border:1px solid #dbe3ea;border-left:3px solid #d1ad55;border-radius:8px;background:#f4f7fa;color:#18324a;font-size:.9rem;line-height:1.48}
+.customer-bid-card .estimate-guidelines p{margin:.2rem 0 .32rem}
+.customer-bid-card .estimate-guidelines a{color:#174d7d;text-decoration:underline;text-underline-offset:2px}

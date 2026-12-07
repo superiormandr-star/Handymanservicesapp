@@ -19,7 +19,7 @@ async function bearer(request,env){
  const a=await hash(supplied.slice(7)),b=await hash(key);
  let diff=0;for(let n=0;n<a.length;n++)diff|=a.charCodeAt(n)^b.charCodeAt(n);return diff===0;
 }
-async function sessionAuthorized(request,env){
+export async function sessionAuthorized(request,env){
  const key=env.OPPORTUNITY_OWNER_TOKEN,raw=cookie(request);
  if(typeof key!=='string'||key.length<32||!/^[a-f0-9]{64}$/.test(raw)||!env.DB)return false;
  if(request.method!=='GET'&&!sameOrigin(request))return false;

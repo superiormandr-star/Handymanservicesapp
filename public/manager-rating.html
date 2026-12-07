@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Customer rating | Superior ProConnect Network</title>
+  <link rel="stylesheet" href="/manager-workspace.css">
+  <script type="module" src="/manager-rating.js"></script>
+</head>
+<body>
+  <header class="brand"><img src="/icons/manager-192.png" alt="" width="48" height="48"><strong>Superior ProConnect Network</strong></header>
+  <main><section class="card">
+    <h1>Rate your completed project</h1>
+    <form>
+      <label>Rating
+        <select name="stars" required>
+          <option value="">Choose a rating</option><option value="5">5 stars</option><option value="4">4 stars</option>
+          <option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option>
+        </select>
+      </label>
+      <label>Comment (optional) <textarea name="comment" maxlength="2000"></textarea></label>
+      <button>Submit rating</button>
+    </form>
+    <p role="status"></p>
+  </section></main>
+</body>
+</html>

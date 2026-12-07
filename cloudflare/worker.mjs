@@ -1,4 +1,51 @@
-import { opportunityApi } from './opportunity.mjs';
+import { opportunityApi, sessionAuthorized } from './opportunity.mjs';
+import { managerApi } from './manager-api.mjs';
+import { restrictedContact } from './manager-leads.mjs';
+
+const managerHeaders = {'cache-control':'private, no-store','x-content-type-options':'nosniff'};
+async function managerBridge(request, env, url) {
+ const json = (error,status) => Response.json({error},{status,headers:managerHeaders});
+ if (!['GET','POST'].includes(request.method)) return json('Method not allowed.',405);
+ if (request.method==='POST' && (request.headers.get('origin')!==url.origin ||
+     !request.headers.get('content-type')?.startsWith('application/json'))) return json('Use the owner console to submit requests.',403);
+ const gate = new Request(request.url,{headers:request.headers});
+ if (!await sessionAuthorized(gate,env)) return json('Owner access required.',401);
+ if (request.method==='GET' && request.headers.get('x-manager-session')==='check') {
+  return new Response(null,{status:204,headers:managerHeaders});
+ }
+ if (!env.BUSINESS_MANAGER || !env.MANAGER_PROXY_SECRET) return json('Business Manager is awaiting its service binding.',503);
+ let body;
+ if (request.method==='POST') {
+  const stream = request.body?.getReader();
+  if (!stream) return json('Request body required.',400);
+  const decoder = new TextDecoder();
+  let size=0, content='';
+  for (;;) {
+   const {value,done}=await stream.read();
+   if (done) break;
+   size+=value.byteLength;
+   if (size>16384) {
+    await stream.cancel();
+    return json('Manager request is too large.',413);
+   }
+   content+=decoder.decode(value,{stream:true});
+  }
+  try {
+   const data=JSON.parse(content+decoder.decode());
+   const fields=[data?.note,data?.prompt,data?.subject,data?.to,data?.label];
+   if (fields.some(field=>typeof field==='string' && restrictedContact(field))) {
+    return json('This contact is excluded from Manager follow-up.',403);
+   }
+   body=JSON.stringify(data);
+  } catch {
+   return json('Invalid Manager request.',400);
+  }
+ }
+ return env.BUSINESS_MANAGER.fetch(new Request('https://manager.internal/assistant',{
+  method:request.method,body,headers:{'content-type':'application/json','x-superior-app':'proconnect-two',
+   'x-manager-proxy-secret':env.MANAGER_PROXY_SECRET}
+ }));
+}
 
 const spc2Json=(data,status=200)=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 const spc2Hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -271,6 +318,18 @@ async function spc2PublicDirectoryApi(request,env,url){
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/admin/business-manager') return managerBridge(request,env,url);
+    if (url.pathname.startsWith('/api/manager/')) return managerApi(request,env);
+    if (['/opportunity/manager','/opportunity/manager/'].includes(url.pathname) && ['GET','HEAD'].includes(request.method)) {
+      return env.ASSETS.fetch(new Request(new URL('/manager-workspace',url),request));
+    }
+    if (['/opportunity','/opportunity/','/opportunity.html'].includes(url.pathname) && request.method==='GET') {
+      const response=await env.ASSETS.fetch(request);
+      if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return response;
+      return new HTMLRewriter().on('body',{element(body) {
+        body.append('<script src="/business-manager.js" data-cookie="1" defer></script>',{html:true});
+      }}).transform(response);
+    }
     { const result = await opportunityApi(request,env); if(result)return result; }
     if (url.pathname.startsWith('/api/jobs')) { const result = await spc2JobApi(request,env,url); if(result)return result; }
     { const result = await spc2MembershipApi(request,env,url); if(result)return result; }

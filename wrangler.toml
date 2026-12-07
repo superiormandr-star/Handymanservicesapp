@@ -6,9 +6,17 @@ compatibility_date = "2026-11-19"
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/opportunity", "/opportunity/", "/opportunity.html", "/opportunity/manager", "/opportunity/manager/"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "superior-proconnect-data"
 database_id = "05fd1051-3fd3-4c0e-a00c-c27950942d5d"
+
+[[services]]
+binding = "BUSINESS_MANAGER"
+service = "superior-ai-business-manager"
+environment = "production"
+
+[ai]
+binding = "AI"

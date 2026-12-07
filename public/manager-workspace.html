@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#10243c">
+  <title>AI Business Manager | Superior ProConnect Network</title>
+  <link rel="icon" href="/icons/manager-192.png">
+  <link rel="apple-touch-icon" href="/icons/manager-192.png">
+  <link rel="manifest" href="/manager.webmanifest">
+  <link rel="stylesheet" href="/manager-workspace.css">
+  <script src="/manager-workspace.js" type="module"></script>
+</head>
+<body>
+  <header class="brand">
+    <img src="/icons/manager-192.png" alt="" width="48" height="48">
+    <div><strong>Superior ProConnect Network</strong><span>AI Business Manager</span></div>
+    <a href="/">Network home</a>
+  </header>
+  <main>
+    <p id="status" class="notice" role="status"></p>
+    <section id="login" class="card" hidden>
+      <h1>Manager sign-in</h1>
+      <form id="owner-login">
+        <label>Owner access token <input name="token" type="password" autocomplete="current-password" required></label>
+        <button>Sign in</button>
+      </form>
+      <details><summary>Contractor membership access</summary>
+        <form id="member-login">
+          <label>Membership ID <input name="id" required></label>
+          <label>Membership access key <input name="key" type="password" autocomplete="current-password" required></label>
+          <button>Open contractor workspace</button>
+        </form>
+      </details>
+    </section>
+    <div id="workspace" hidden>
+      <nav id="tabs" aria-label="Manager sections"></nav>
+      <section id="content" class="card" aria-labelledby="section-title"></section>
+      <button id="logout" class="quiet">Sign out</button>
+    </div>
+  </main>
+</body>
+</html>

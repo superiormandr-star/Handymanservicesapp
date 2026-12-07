@@ -12,7 +12,9 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@netlify/database": "2.0.3",
     "@vercel/blob": "2.9.0",
-    "@netlify/database": "2.0.3"
+    "pdf-lib": "1.17.1",
+    "unpdf": "1.4.0"
   }
 }

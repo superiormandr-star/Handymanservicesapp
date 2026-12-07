@@ -60,5 +60,7 @@ test('uses selected voice, hides foreign voices, preserves English default, and 
   assert.equal(prefs.get('spc2-manager-reply-voice-v3'),'');
   buttons['Preview voice'].fn();
   assert.equal(spoken.at(-1).voice,australia);
+  assert.equal(spoken.at(-1).pitch,0.95);
+  assert.equal(spoken.at(-1).rate,0.93);
   assert.match(spoken.at(-1).text,/day going/);
 });

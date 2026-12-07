@@ -226,7 +226,7 @@ function bindVoice(form,entry,log,send,mode='business') {
   }
   function updateVoices() {
     const voices=englishVoices();
-    picker.replaceChildren(new Option('Recommended',automatic),new Option('Device default (English)',''));
+    picker.replaceChildren(new Option(personalVoice?'Warm English (recommended)':'Recommended',automatic),new Option('Device default (English)',''));
     for (const voice of voices) picker.add(new Option(voice.name+' · '+voice.lang,voice.voiceURI));
     picker.value = selection === '' || voices.some(v=>v.voiceURI===selection) ? selection : automatic;
     footnote.textContent = voices.length ? 'English voices available on this device.' : 'No English voices listed. Using the Android English default.';
@@ -237,6 +237,10 @@ function bindVoice(form,entry,log,send,mode='business') {
     const voice = picker.value === automatic ? preferredVoice(voices) : voices.find(v=>v.voiceURI===picker.value);
     spoken.lang=voice?.lang?.replaceAll('_','-') || recognition.lang;
     if (voice) spoken.voice=voice;
+    if (personalVoice) {
+      spoken.rate=0.93;
+      spoken.pitch=0.95;
+    }
     return spoken;
   }
   picker.onchange=()=>{

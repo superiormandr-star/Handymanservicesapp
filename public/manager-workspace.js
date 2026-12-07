@@ -136,6 +136,7 @@ async function show(name) {
     tools.onchange=()=>{ if(tools.value) show(tools.value); };
   }
   const container = $('#content');
+  container.classList.toggle('manager-chat-card',conciseTabs);
   const body = el('div');
   const heading = el('h1',body,name);
   heading.id = 'section-title';
@@ -460,7 +461,7 @@ async function chat(parent, mode) {
   const entry = field(form,'prompt','Message',{type:'textarea',required:true});
   if (personal || !isOwner()) entry.maxLength = 4000;
   entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or tell the Manager to save a lead.';
-  let sending=false, readReply, photo, photoInput, photoNote, pendingText='';
+  let sending=false, readReply, photo, photoInput, photoNote, settingsTitle, pendingText='';
   const canUsePhoto=isOwner() && !personal;
   if (canUsePhoto) parent.classList.add('business-conversation');
   const progress=canUsePhoto ? el('p',form,undefined,'chat-progress') : null;
@@ -483,6 +484,7 @@ async function chat(parent, mode) {
     photoInput.onchange=()=>{
       photo=photoInput.files?.[0];
       entry.required=!photo;
+      if (settingsTitle) settingsTitle.textContent=photo ? 'Photo attached · settings' : 'Photo & voice settings';
       photoNote.textContent=photo ? 'Photo selected. Add a question, then tap Send.' : 'Optional. Only sent for review when you send your message.';
     };
   }
@@ -567,11 +569,32 @@ async function chat(parent, mode) {
       return message;
     } finally { sending = false; }
   }
+  const sendButton=button(form,'Send');
   submit(form,'Send',async ({prompt}) => {
     entry.value = '';
     await send(prompt.trim());
   });
   readReply=bindVoice(form,entry,log,send,mode);
+  sendButton.type='submit';
+  if (canUsePhoto) {
+    form.classList.add('manager-composer');
+    const actions=el('div',null,undefined,'actions manager-send-row');
+    entry.parentElement.after(actions);
+    actions.append(sendButton);
+    const voice=form.querySelector('.voice-console');
+    const talk=voice?.querySelector('.voice-orb');
+    if (talk) actions.append(talk);
+    const attachment=photoInput.parentElement;
+    const settings=el('details',form,undefined,'manager-chat-settings');
+    settingsTitle=el('summary',settings,'Photo & voice settings');
+    settings.append(attachment,photoNote);
+    const picker=form.querySelector('.voice-picker');
+    if (picker) settings.append(picker);
+    const preview=voice?.querySelector('button');
+    const footnote=voice?.querySelector('small');
+    if (preview) settings.append(preview);
+    if (footnote) settings.append(footnote);
+  }
   if (isOwner() && !personal) {
     browserPanel(parent,entry);
     const support = panel(parent,'Existing Manager tools');

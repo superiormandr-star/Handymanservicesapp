@@ -80,3 +80,38 @@ button{min-height:42px}
 .business-conversation .voice-console small,.business-conversation .voice-console [role="status"]{flex-basis:100%}
 .business-conversation .voice-console [role="status"]:empty{display:none}
 @media(max-width:420px){.business-conversation.ai-console{padding:12px}.business-conversation .turn{max-width:96%}}
+
+/* Business chat only: large, high-contrast conversation with a compact composer. */
+#content.manager-chat-card{padding:0;border:0;background:transparent;box-shadow:none}
+#tabs.manager-compact-tabs{gap:.45rem}
+#tabs.manager-compact-tabs button,#tabs.manager-compact-tabs select{font-size:1rem;min-height:44px}
+#tabs.manager-compact-tabs select{width:5.75rem}
+.business-conversation.ai-console{border-radius:18px;padding:clamp(.875rem,3vw,1.75rem);font-size:1.125rem;line-height:1.55}
+.business-conversation h1{font-size:clamp(1.625rem,5vw,2.125rem);font-weight:750;margin-bottom:.875rem}
+.business-conversation .turns{display:flex;flex-direction:column;align-items:flex-start;max-height:min(57dvh,36rem);gap:.75rem}
+.business-conversation .turn{width:fit-content;max-width:min(100%,48rem);padding:.75rem .875rem;background:#1c3856;color:#fff}
+.business-conversation .turn[data-role="You"]{align-self:flex-end;max-width:92%;background:#294b6f}
+.business-conversation .turn.pending-turn{color:#fff2cb}
+.business-conversation .turn strong{display:block;font-size:1rem;color:#ffdd93}
+.business-conversation .turn p{font-size:1.25rem;line-height:1.55}
+.business-conversation .turn p.muted,.business-conversation .muted,.business-conversation .chat-progress{font-size:1rem;color:#d4e3f3}
+.business-conversation .chat-welcome strong{font-size:1.25rem}
+.business-conversation .chat-welcome p{color:#d4e3f3}
+.business-conversation .manager-composer{padding:.875rem;background:#142e4a;border:1px solid #4b6985;border-radius:14px}
+.business-conversation .manager-composer textarea{font-size:1.25rem;line-height:1.45;min-height:4.5rem}
+.business-conversation button{min-height:44px}
+.business-conversation .manager-send-row button{min-width:5.5rem}
+.business-conversation .manager-send-row button[type="submit"]{background:#f4d480;color:#101d30}
+.business-conversation .manager-send-row .voice-orb{order:0}
+.business-conversation .manager-chat-settings{margin:0;padding:.625rem .75rem;min-width:0;color:#e7eef8}
+.business-conversation .manager-chat-settings>*+*{margin-top:.65rem}
+.business-conversation .manager-chat-settings small{display:block}
+.business-conversation input,.business-conversation select,.business-conversation .voice-picker{max-width:100%;font-size:1rem}
+@media(max-width:540px){
+  body:has(.manager-chat-card) .brand{padding:.6rem .875rem;gap:.55rem}
+  body:has(.manager-chat-card) .brand img{width:38px;height:38px}
+  body:has(.manager-chat-card) .brand nav{font-size:.875rem}
+  body:has(.manager-chat-card) .brand nav a{white-space:nowrap}
+  body:has(.manager-chat-card) main{padding:.625rem .75rem}
+  body:has(.manager-chat-card) #manager-install{margin-bottom:.25rem}
+}

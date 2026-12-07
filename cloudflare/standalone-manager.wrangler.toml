@@ -1,0 +1,10 @@
+name = "superior-business-manager"
+main = "./standalone-manager.mjs"
+compatibility_date = "2026-11-19"
+workers_dev = true
+preview_urls = false
+
+[[services]]
+binding = "PROCONNECT"
+service = "superior-proconnect-2"
+environment = "production"

@@ -115,3 +115,13 @@ test('partial bid costs are not treated as an all-in total or routed to a write'
   assert.match(r.reply,/labor and overhead/);
   assert.match(system[0],/instead of endorsing the plan/);
 });
+
+test('owner chat routes an estimate to review even when asked to save it',async()=>{
+  const {ask,system}=harness(['{"action":"estimate_preview","payload":{}}']);
+  const response=await ask('Save this estimate.',{tools:{
+    estimate:async()=>assert.fail('Only the separate Save button writes an owner estimate'),
+    estimate_preview:async()=>Response.json({estimatePreview:{record:{totalCents:10000},missing:[],draft:{}}})
+  }});
+  assert.doesNotMatch(system[0],/\nestimate: Save/);
+  assert.equal(response.estimatePreview.record.totalCents,10000);
+});

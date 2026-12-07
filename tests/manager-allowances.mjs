@@ -34,6 +34,19 @@ async function fixture() {
     }
     const {messages}=input;
     if(fail) throw new Error('daily allocation reached');
+    if (messages.at(-1)?.content.includes('fixture slab estimate')) {
+      assert.match(messages[0].content,/estimate_preview/);
+      return {response:JSON.stringify({action:'estimate_preview',payload:{
+        title:'Fixture concrete slab',trade:'Concrete and demolition',customer:'Test Customer',
+        scope:'Place and finish a concrete slab.',paymentTerms:'Due on completion',completion:'One day',
+        tax:0,margin:0,overhead:0,contingency:0,
+        lines:[
+          {name:'Crew labor',type:'labor',quantity:16,crew:2,unitPrice:50},
+          {name:'Ready-mix concrete',type:'material',unit:'cubic yards',quantity:16,unitPrice:180}
+        ]
+      }})};
+    }
+
     lastPrompt=messages.at(-1).content;
     return {response:'Ready to help.'};
   }}};
@@ -118,4 +131,37 @@ test('authenticated Manager keeps follow-up dimensions and warns owner about a l
   assert.equal(lastPrompt(),'');
   for (const table of ['estimates','bids','chat_usage'])
     assert.equal(sqlite.prepare('SELECT count(*) AS n FROM spc2_manager_'+table).get().n,0);
+});
+
+test('owner chat builds an itemized estimate, waits for Save, then produces a PDF',async()=>{
+  const {call,sqlite}=await fixture();
+  const result=await call('/chat',{prompt:'Build a fixture slab estimate for Test Customer. Place and finish a slab. One day, payment on completion. Two workers, 8 hours each at $50. 16 cubic yards at $180, all other rates zero.'});
+  assert.equal(result.status,200);
+  const preview=await result.json();
+  assert.match(preview.reply,/\$3,680\.00/);
+  assert.equal(preview.estimatePreview.record.laborHours,16);
+  assert.equal(preview.estimatePreview.record.totalCents,368000);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM spc2_manager_estimates').get().n,0);
+  assert.equal((await call('/estimate-preview',preview.estimatePreview.draft,'member')).status,403);
+  const savedResponse=await call('/estimates',preview.estimatePreview.draft);
+  assert.equal(savedResponse.status,201);
+  const saved=await savedResponse.json();
+  const pdf=await call('/estimates/'+saved.estimate.id+'/pdf');
+  assert.equal(pdf.status,200);
+  assert.equal(pdf.headers.get('content-type'),'application/pdf');
+  assert.match(Buffer.from(await pdf.arrayBuffer()).subarray(0,7).toString(),/^%PDF-/);
+});
+
+test('preview flags missing data and never offers a save if required facts are unknown',async()=>{
+  const {call}=await fixture();
+  const response=await call('/estimate-preview',{
+    trade:'Concrete and demolition',
+    lines:[{type:'material',name:'Mix',unit:'cubic yards',quantity:2,unitPrice:180}]
+  });
+  assert.equal(response.status,200);
+  const {estimatePreview}=await response.json();
+  assert.equal(estimatePreview.record.totalCents,36000);
+  assert.equal(estimatePreview.draft,null);
+  assert.ok(estimatePreview.missing.includes('payment terms'));
+  assert.ok(estimatePreview.unspecified.includes('profit margin'));
 });

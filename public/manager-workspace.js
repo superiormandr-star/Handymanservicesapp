@@ -512,6 +512,33 @@ async function chat(parent, mode) {
           if(source.description) el('p',result,source.description,'muted');
         }
       }
+      if (canUsePhoto && turn.estimatePreview) {
+        const preview=turn.estimatePreview;
+        const group=panel(item,'Estimate breakdown');
+        const record=preview.record;
+        for (const line of record.lines || []) {
+          el('p',group,line.name+' · '+Number(line.orderQuantity.toFixed(3))+' '+line.unit+' · '+money(line.totalCents));
+        }
+        el('p',group,'Tax '+money(record.taxCents)+' · overhead '+money(record.overheadCents)+' · contingency '+money(record.contingencyCents)+' · profit '+money(record.profitCents));
+        if (preview.unspecified?.length) el('p',group,'Not specified and not included: '+preview.unspecified.join(', ')+'.','muted');
+        if (preview.draft) {
+          const actions=el('div',item,undefined,'actions');
+          if (turn.savedEstimateId) {
+            button(actions,'Download estimate PDF',()=>download('/estimates/'+turn.savedEstimateId+'/pdf'),true);
+          } else {
+            const revision=renderId;
+            button(actions,'Save estimate draft',async ()=>{
+              status('');
+              const result=await api('/estimates',{data:preview.draft});
+              turn.savedEstimateId=result.estimate.id;
+              if (revision===renderId) {
+                status('Estimate saved. Nothing was sent.');
+                render();
+              }
+            },true);
+          }
+        }
+      }
       if (canUsePhoto && readReply && turn.role==='Manager') button(item,'Read aloud',()=>readReply(turn.text),true);
     }
     if (pendingText) {
@@ -557,7 +584,7 @@ async function chat(parent, mode) {
         photoInput.onchange();
       }
       indicate('',false);
-      visibleTurns.push({role:'Manager',text:result.reply,sources:result.sources});
+      visibleTurns.push({role:'Manager',text:result.reply,sources:result.sources,estimatePreview:result.estimatePreview});
       render();
       return result.reply;
     } catch (cause) {

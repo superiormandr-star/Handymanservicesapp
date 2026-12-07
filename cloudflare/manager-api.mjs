@@ -3,7 +3,7 @@ import { reviewManagerPhoto } from './manager-photo.mjs';
 import { chatAllowance, reserveChat, refundChat } from './manager-chat-allowance.mjs';
 import { sessionAuthorized } from './opportunity.mjs';
 import { analyzeBidPdf, estimatePdf } from './manager-documents.mjs';
-import { calculateEstimate, cents, number, quantity, text } from './manager-estimating.mjs';
+import { calculateEstimate, cents, number, ownerEstimatePreview, quantity, text } from './manager-estimating.mjs';
 import { dateOnly, leadFromMessage, restrictedContact, saveLead } from './manager-leads.mjs';
 
 const options = {'cache-control':'private, no-store','x-content-type-options':'nosniff'};
@@ -294,6 +294,11 @@ export async function managerApi(request,env) {
     const bidUpload = route === '/bids' && !get;
     const data = get || bidUpload ? {} : JSON.parse(new TextDecoder().decode(await bytes(request,100000)));
     if (!data || Array.isArray(data) || typeof data !== 'object') return error('Invalid request.');
+    if (route === '/estimate-preview') {
+      if (memberPath) return error('Owner access required.',403);
+      if (get) return error('Method not allowed.',405);
+      return json({estimatePreview:ownerEstimatePreview(data)});
+    }
     if (route === '/chat' || route === '/personal') {
       const mode = route === '/personal' ? 'personal' : 'business';
       if (mode === 'personal' && memberPath) return error('Owner access required.',403);
@@ -315,7 +320,8 @@ export async function managerApi(request,env) {
       });
       if (!memberPath) Object.assign(tools,{
         leads:payload=>payload.name?recurse('/leads',payload):recurse('/leads'),
-        materials:()=>recurse('/materials')
+        materials:()=>recurse('/materials'),
+        estimate_preview:payload=>recurse('/estimate-preview',payload)
       });
       // Customer allowances are never loaded or counted on the authenticated owner routes.
       const reserve = memberPath && !get && text(data.prompt,4000) ? await reserveChat(db,account.id) : null;

@@ -96,3 +96,35 @@ export function calculateEstimate(input, service) {
   return {...result, lines,directCents,taxCents,overheadCents,contingencyCents,profitCents,margin,laborHours,sequentialCrewDays,
     rates:{tax:Number(input.tax ?? 0),overhead:Number(input.overhead ?? 0),contingency:Number(input.contingency ?? 0),margin,shiftHours}};
 }
+
+// Estimate preview has no side effects. Missing facts are visibly pending and
+// are not allowed into the signed-off input used by the Save button.
+export function ownerEstimatePreview(input) {
+  const required = [
+    ['title','project title',160], ['customer','customer name',160],
+    ['scope','work scope',5000], ['paymentTerms','payment terms',2000],
+    ['completion','schedule or duration',300]
+  ];
+  const draft = {service:'premium',trade:input.trade,
+    contractor:text(input.contractor,160) || 'Superior Maintenance and Remodeling'};
+  const missing = [];
+  for (const [field,label,limit] of required) {
+    draft[field]=text(input[field],limit);
+    if (!draft[field]) missing.push(label);
+  }
+  if (!trades.includes(draft.trade)) throw new Error('Choose the trade and send at least one priced line to preview this estimate.');
+  draft.lines=Array.isArray(input.lines) ? input.lines.map(line=>({
+    name:text(line?.name,140),type:line?.type,unit:text(line?.unit,30),quantity:line?.quantity,
+    unitPrice:line?.unitPrice,crew:line?.crew,waste:line?.waste,taxable:line?.taxable===true,
+    pricingBasis:text(line?.pricingBasis,200)
+  })) : input.lines;
+  const unspecified=[];
+  for (const [field,label] of [['tax','tax'],['overhead','overhead'],['contingency','contingency'],['margin','profit margin'],['shiftHours','workday hours']]) {
+    if (input[field] != null && input[field] !== '') draft[field]=input[field];
+    else if (field!=='shiftHours') unspecified.push(label);
+  }
+  const priced = {...draft};
+  for (const [key] of required) if (!priced[key]) priced[key]='Not supplied';
+  const record=calculateEstimate(priced,'premium');
+  return {record,missing,unspecified,draft:missing.length ? null : draft};
+}

@@ -112,6 +112,7 @@ function availablePages() {
 
 async function show(name) {
   stopVoice();
+  if (view === 'Personal') turns.personal = [];
   view = name;
   const revision = ++renderId;
   status('');
@@ -340,7 +341,8 @@ async function chat(parent, mode) {
   const form = el('form',parent);
   const entry = field(form,'prompt','Message',{type:'textarea',required:true});
   entry.maxLength = 4000;
-  entry.placeholder = personal ? 'Ask or save a personal note.' : 'Ask about a project or tell the Manager to save a lead.';
+  if (personal) el('p',parent,'Private session: messages are held in this tab until you leave. AI and browser speech providers process requests under their own privacy terms.','muted');
+  entry.placeholder = personal ? 'Talk to your companion.' : 'Ask about a project or tell the Manager to save a lead.';
   let sending = false;
   function render() {
     log.replaceChildren();
@@ -356,6 +358,7 @@ async function chat(parent, mode) {
     if (sending || !prompt) return;
     sending = true;
     const id = renderId;
+    const history = personal ? visibleTurns.slice(-20).map(t=>({role:t.role==='You'?'user':'assistant',content:t.text})) : undefined;
     visibleTurns.push({role:'You',text:prompt});
     render();
     try {
@@ -365,7 +368,7 @@ async function chat(parent, mode) {
           reply:outcome?.opened?'Opened the website in your connected Chrome profile.':
             outcome?.error || 'Connect the desktop Chrome companion from Phone & browser to open that site.'
         }))
-        : await api(path,{data:{prompt}});
+        : await api(path,{data:{prompt,...(personal?{history}:{})}});
       if (id !== renderId) return;
       if (!result.reply) throw new Error('The Manager returned an empty reply.');
       visibleTurns.push({role:'Manager',text:result.reply});
@@ -389,6 +392,7 @@ async function chat(parent, mode) {
     link(support,'Open earlier conversations, reminders and approvals','/opportunity');
   }
   render();
+  if (personal) return;
   const id = renderId;
   try {
     const history = await api(path);

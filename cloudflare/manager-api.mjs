@@ -1,3 +1,4 @@
+import { publicBids } from './manager-public-bids.mjs';
 import { conversation, ownerActionDraft } from './manager-chat.mjs';
 import { reviewManagerPhoto } from './manager-photo.mjs';
 import { publicRates } from './manager-public-rates.mjs';
@@ -301,6 +302,11 @@ export async function managerApi(request,env) {
     const bidUpload = route === '/bids' && !get;
     const data = get || bidUpload ? {} : JSON.parse(new TextDecoder().decode(await bytes(request,100000)));
     if (!data || Array.isArray(data) || typeof data !== 'object') return error('Invalid request.');
+    if (route === '/public-bids') {
+      if (memberPath) return error('Owner access required.',403);
+      if (get) return error('Method not allowed.',405);
+      return json(await publicBids(typeof data.query==='string'?data.query.slice(0,350):''));
+    }
     if (route === '/public-rates') {
       if (memberPath) return error('Owner access required.',403);
       if (get) return error('Method not allowed.',405);

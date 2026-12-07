@@ -1,3 +1,4 @@
+import { matchesPublicBidSearch } from './manager-bid-intent.js?v=20261207';
 import './manager-devices.js';
 import { chooseBusinessVoice, businessVoiceSettings } from './manager-business-voice.js';
 
@@ -596,16 +597,18 @@ async function chat(parent, mode) {
       const browserRequest = isOwner() && !personal && /^\s*(?:please\s+)?open\s+(https:\/\/\S+)\s*$/i.exec(prompt);
       const browserStatusRequest = isOwner() && !personal && /(?:chrome|browser|internet|web access)/i.test(prompt) && /(?:access|connect|can you|capab|have|status)/i.test(prompt) && !browserRequest;
       const supplierRequest=canUsePhoto && !attached && requestsSupplierResearch(prompt);
+      const bidLookup=canUsePhoto && !attached && matchesPublicBidSearch(prompt);
       const rateRequest=canUsePhoto && /\b(?:find|check|look up|show|source|current|latest)\b.*\b(?:prevailing wages?|prevailing rates?)\b/i.test(prompt);
       let prepared;
       if (attached) {
         prepared=await preparePhoto(attached);
         if (id!==renderId) return;
         indicate('Reviewing your photo…');
-      } else if (supplierRequest) indicate('Looking up public supplier sources…');
-      const result = attached ? await api('/photo',{data:{prompt,image:prepared}}) : supplierRequest ? await supplierResearch(prompt) :
+      } else if (bidLookup) indicate('Checking San Bernardino County’s open bids…');
+      else if (supplierRequest) indicate('Looking up public supplier sources…');
+      const result = attached ? await api('/photo',{data:{prompt,image:prepared}}) : bidLookup ? await api('/public-bids',{data:{query:prompt.slice(0,350)}}) : supplierRequest ? await supplierResearch(prompt) :
         browserRequest || rateRequest ? await api('/public-rates',{data:browserRequest?{url:browserRequest[1]}:{}}) :
-        browserStatusRequest ? {reply:'I can check California DIR for current prevailing wage determinations or open its approved public rate index. I don’t have general web search or access to your browser.'} :
+        browserStatusRequest ? {reply:'I can look up open construction bids on San Bernardino County ePro and check California DIR wage determinations. I can’t control Chrome on your phone or search every website.'} :
         await api(path,{data:{prompt,...(personal?{history}:{})}});
       if (id !== renderId) return;
       if (!result.reply) throw new Error('The Manager returned an empty reply.');

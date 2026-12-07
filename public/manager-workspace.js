@@ -212,13 +212,18 @@ function bindVoice(form,entry,log,send) {
   const picker = field(form,'spokenVoice','Reply voice',{options:[['','Device default']]});
   picker.parentElement.classList.add('voice-picker');
   picker.parentElement.hidden=true;
-  const savedVoiceKey='spc2-manager-reply-voice';
+  const savedVoiceKey='spc2-manager-reply-voice-v2';
+  function preferredVoice(voices) {
+    const english=voices.filter(v=>/^en[-_]/i.test(v.lang));
+    const score=v=> (/female|samantha|jenny|aria|ava|emma|serena|zira|susan|karen|tessa|allison|joanna|salli|victoria|moira|fiona|google us english/i.test(v.name)?100:0)+(/natural|neural|premium|enhanced/i.test(v.name)?40:0)+(/^en-US$/i.test(v.lang)?10:0);
+    return english.filter(v=>score(v)>=100).sort((a,b)=>score(b)-score(a))[0];
+  }
   function updateVoices() {
     const voices=synth.getVoices();
     const saved=picker.value || localStorage.getItem(savedVoiceKey) || '';
     picker.replaceChildren(new Option('Device default',''));
     for (const voice of voices) picker.add(new Option(voice.name+' · '+voice.lang,voice.voiceURI));
-    picker.value=voices.some(voice=>voice.voiceURI===saved)?saved:'';
+    picker.value=voices.some(voice=>voice.voiceURI===saved)?saved:(preferredVoice(voices)?.voiceURI || '');
     picker.parentElement.hidden=!voices.length;
   }
   updateVoices();
@@ -228,11 +233,11 @@ function bindVoice(form,entry,log,send) {
   const recognition = new Recognition();
   recognition.lang = document.documentElement.lang || 'en-US';
   recognition.interimResults = false;
-  const toggle = button(controls,'Start microphone',async () => {
+  const toggle = button(controls,'Talk',async () => {
     if (enabled) { stop(); return; }
     enabled = true;
     voiceEpoch++;
-    toggle.textContent = 'Stop voice conversation';
+    toggle.textContent = 'Stop';
     toggle.setAttribute('aria-pressed','true');
     start();
   },true);
@@ -251,7 +256,7 @@ function bindVoice(form,entry,log,send) {
     pending = '';
     if (listening) recognition.abort();
     synth.cancel();
-    toggle.textContent = 'Start microphone';
+    toggle.textContent = 'Talk';
     toggle.setAttribute('aria-pressed','false');
     voiceStatus.textContent = message;
   }
@@ -284,7 +289,11 @@ function bindVoice(form,entry,log,send) {
     finally { busy = false; }
     if (!enabled || epoch !== voiceEpoch || !reply) return;
     const spoken = new SpeechSynthesisUtterance(reply.slice(0,1800));
-    const selectedVoice=synth.getVoices().find(voice=>voice.voiceURI===picker.value);
+    const availableVoices=synth.getVoices();
+    const selectedVoice=availableVoices.find(voice=>voice.voiceURI===picker.value) || preferredVoice(availableVoices);
+    spoken.rate=0.96;
+    spoken.pitch=1.06;
+    if (selectedVoice) spoken.lang=selectedVoice.lang;
     if (selectedVoice) spoken.voice=selectedVoice;
     speaking = true;
     voiceStatus.textContent = 'Speaking…';

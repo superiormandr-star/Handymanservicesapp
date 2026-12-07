@@ -1,3 +1,5 @@
+import { browserCommand } from './manager-devices.js';
+
 const $ = selector => document.querySelector(selector);
 const status = message => { $('#status').textContent = message; };
 const isOwner = () => session?.service === 'owner';
@@ -206,6 +208,21 @@ function bindVoice(form,entry,log,send) {
     voiceStatus.textContent = 'Voice is unavailable in this browser. Use the message field.';
     return;
   }
+  const picker = field(form,'spokenVoice','Reply voice',{options:[['','Device default']]});
+  picker.parentElement.classList.add('voice-picker');
+  picker.parentElement.hidden=true;
+  const savedVoiceKey='spc2-manager-reply-voice';
+  function updateVoices() {
+    const voices=synth.getVoices();
+    const saved=picker.value || localStorage.getItem(savedVoiceKey) || '';
+    picker.replaceChildren(new Option('Device default',''));
+    for (const voice of voices) picker.add(new Option(voice.name+' · '+voice.lang,voice.voiceURI));
+    picker.value=voices.some(voice=>voice.voiceURI===saved)?saved:'';
+    picker.parentElement.hidden=!voices.length;
+  }
+  updateVoices();
+  picker.onchange=()=>localStorage.setItem(savedVoiceKey,picker.value);
+  synth.addEventListener('voiceschanged',updateVoices);
   let listening = false, enabled = false, speaking = false, busy = false, pending = '', voiceEpoch = 0;
   const recognition = new Recognition();
   recognition.lang = document.documentElement.lang || 'en-US';
@@ -236,7 +253,7 @@ function bindVoice(form,entry,log,send) {
     toggle.setAttribute('aria-pressed','false');
     voiceStatus.textContent = message;
   }
-  stopVoice = () => stop();
+  stopVoice = () => { synth.removeEventListener('voiceschanged',updateVoices); stop(); };
   recognition.onstart = () => {
     listening = true;
     if (!enabled) recognition.abort();
@@ -265,6 +282,8 @@ function bindVoice(form,entry,log,send) {
     finally { busy = false; }
     if (!enabled || epoch !== voiceEpoch || !reply) return;
     const spoken = new SpeechSynthesisUtterance(reply.slice(0,1800));
+    const selectedVoice=synth.getVoices().find(voice=>voice.voiceURI===picker.value);
+    if (selectedVoice) spoken.voice=selectedVoice;
     speaking = true;
     voiceStatus.textContent = 'Speaking…';
     spoken.onend = () => { speaking = false; if (voiceEpoch === epoch) start(); };
@@ -273,6 +292,42 @@ function bindVoice(form,entry,log,send) {
     log.scrollTop = log.scrollHeight;
   };
   window.onpagehide = () => stop();
+}
+
+function browserPanel(parent,entry) {
+  const detail=panel(parent,'Browser');
+  const connection=el('p',detail,'Checking for the Chrome companion…','muted');
+  const controls=el('div',detail,undefined,'actions');
+  const form=el('form',detail);
+  field(form,'url','Website address',{type:'url',required:true});
+  submit(form,'Open in connected Chrome',async ({url})=>{
+    const result=await browserCommand('open',url);
+    if (!result?.opened) throw new Error(result?.error || 'Connect the Chrome companion first.');
+    connection.textContent='Opened in your Chrome profile.';
+  });
+  button(controls,'Get shared page',loadDraft,true);
+  link(controls,'Connect a browser or phone','/manager-connect');
+  form.hidden=true;
+  controls.firstChild.hidden=true;
+  async function loadDraft() {
+    const result=await browserCommand('draft');
+    if (!result?.draft) throw new Error(result?.error || 'There is no shared page in this browser yet.');
+    const {title,url,selection}=result.draft;
+    const draft=['Review this page',title,url,selection].filter(Boolean).join('\n');
+    entry.value=[entry.value,draft].filter(Boolean).join('\n\n').slice(0,4000);
+    entry.focus();
+    connection.textContent='Added the shared page to your message draft.';
+  }
+  browserCommand('status').then(result=>{
+    connection.textContent=result?.connected?'Connected to this Chrome profile.':'Chrome companion is available for desktop Chrome.';
+    form.hidden=!result?.connected;
+    controls.firstChild.hidden=!result?.connected;
+    if (result?.connected && location.hash==='#browser-share' && detail.isConnected) {
+      detail.open=true;
+      history.replaceState(null,'',location.pathname+location.search);
+      loadDraft().catch(cause=>{connection.textContent=cause.message;});
+    }
+  });
 }
 
 async function chat(parent, mode) {
@@ -291,6 +346,7 @@ async function chat(parent, mode) {
     log.replaceChildren();
     for (const turn of visibleTurns) {
       const item = el('div',log,undefined,'turn');
+      item.dataset.role=turn.role;
       el('strong',item,turn.role);
       el('p',item,turn.text);
     }
@@ -303,7 +359,13 @@ async function chat(parent, mode) {
     visibleTurns.push({role:'You',text:prompt});
     render();
     try {
-      const result = await api(path,{data:{prompt}});
+      const browserRequest = isOwner() && !personal && /^\s*(?:please\s+)?open\s+(https:\/\/\S+)\s*$/i.exec(prompt);
+      const result = browserRequest
+        ? await browserCommand('open',browserRequest[1]).then(outcome=>({
+          reply:outcome?.opened?'Opened the website in your connected Chrome profile.':
+            outcome?.error || 'Connect the desktop Chrome companion from Phone & browser to open that site.'
+        }))
+        : await api(path,{data:{prompt}});
       if (id !== renderId) return;
       if (!result.reply) throw new Error('The Manager returned an empty reply.');
       visibleTurns.push({role:'Manager',text:result.reply});
@@ -322,6 +384,7 @@ async function chat(parent, mode) {
   });
   bindVoice(form,entry,log,send);
   if (isOwner() && !personal) {
+    browserPanel(parent,entry);
     const support = panel(parent,'Existing Manager tools');
     link(support,'Open earlier conversations, reminders and approvals','/opportunity');
   }

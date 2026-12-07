@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "ProConnect Manager Companion",
+  "version": "1.0.0",
+  "description": "Connect your Chrome profile to the Superior ProConnect Two Manager.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "icons": {"128": "icon.png"},
+  "action": {"default_title": "ProConnect Manager", "default_popup": "popup.html"},
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [{
+    "matches": ["https://superior-proconnect-2.superiormandr.workers.dev/opportunity/manager*"],
+    "js": ["bridge.js"],
+    "run_at": "document_start"
+  }]
+}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10243c">
+  <title>Connect your devices | ProConnect Manager</title>
+  <link rel="icon" href="/icons/manager-192.png">
+  <link rel="apple-touch-icon" href="/icons/manager-192.png">
+  <link rel="manifest" href="/manager.webmanifest">
+  <link rel="stylesheet" href="/manager-workspace.css">
+  <script src="/manager-devices.js" type="module"></script>
+</head>
+<body>
+  <header class="brand">
+    <img src="/icons/manager-192.png" alt="" width="48" height="48">
+    <div><strong>Superior ProConnect Network</strong><span>AI Business Manager</span></div>
+    <a href="/opportunity/manager">Open Manager</a>
+  </header>
+  <main>
+    <section id="phone" class="card">
+      <h1>Install on your phone</h1>
+      <p>Open the Manager in Chrome on Android or Safari on iPhone and sign in with your existing access.</p>
+      <div class="actions">
+        <a class="button" href="/opportunity/manager">Open Manager</a>
+        <button type="button" class="quiet" id="manager-install">Add to home screen</button>
+      </div>
+      <p id="manager-install-status" role="status"></p>
+      <details id="manager-install-instructions">
+        <summary>Home-screen installation steps</summary>
+        <p><strong>Android Chrome.</strong> Open the browser menu, then choose <em>Add to Home screen</em> or <em>Install app</em>.</p>
+        <p><strong>iPhone Safari.</strong> Open the Share menu, then choose <em>Add to Home Screen</em>.</p>
+      </details>
+    </section>
+    <section id="browser" class="card">
+      <h2>Connect desktop Chrome</h2>
+      <p>The companion opens websites in your Chrome profile and shares a page or selected text into a Manager draft.</p>
+      <a class="button" href="/proconnect-manager-chrome.zip" download>Download Chrome companion</a>
+      <ol>
+        <li>Unzip the download on your computer.</li>
+        <li>Open <code>chrome://extensions</code> in the Chrome profile you use for work.</li>
+        <li>Turn on <strong>Developer mode</strong>, select <strong>Load unpacked</strong>, and choose the unzipped <code>proconnect-manager-chrome</code> folder.</li>
+        <li>Reload the Manager and open <strong>Browser</strong> in the AI Manager tab.</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>

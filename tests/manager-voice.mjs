@@ -53,4 +53,12 @@ test('uses selected voice, hides foreign voices, preserves English default, and 
   spoken.at(-1).onerror();
   assert.equal(starts,3);
   buttons['Talk'].fn();
+  c.bindVoice({}, {}, {}, async text=>text, 'personal');
+  assert.equal(picker.value,'__auto__');
+  picker.value='au'; picker.onchange();
+  assert.equal(prefs.get('spc2-personal-reply-voice-v1'),'au');
+  assert.equal(prefs.get('spc2-manager-reply-voice-v3'),'');
+  buttons['Preview voice'].fn();
+  assert.equal(spoken.at(-1).voice,australia);
+  assert.match(spoken.at(-1).text,/day going/);
 });

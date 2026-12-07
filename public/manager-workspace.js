@@ -201,7 +201,8 @@ async function overview(parent) {
   link(parent,'Open opportunity pipeline and confirmed demos','/opportunity');
 }
 
-function bindVoice(form,entry,log,send) {
+function bindVoice(form,entry,log,send,mode='business') {
+  const personalVoice=mode==='personal';
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const synth = window.speechSynthesis;
   const controls = el('div',form,undefined,'actions voice-console');
@@ -211,9 +212,9 @@ function bindVoice(form,entry,log,send) {
     voiceStatus.textContent = 'Voice is unavailable in this browser. Use the message field.';
     return;
   }
-  const picker = field(form,'spokenVoice','Reply voice',{options:[['','Device default']]});
+  const picker = field(form,'spokenVoice',personalVoice?'Personal reply voice':'Reply voice',{options:[['','Device default']]});
   picker.parentElement.classList.add('voice-picker');
-  const savedVoiceKey='spc2-manager-reply-voice-v3';
+  const savedVoiceKey=personalVoice?'spc2-personal-reply-voice-v1':'spc2-manager-reply-voice-v3';
   const automatic='__auto__';
   let selection=automatic;
   try { selection=localStorage.getItem(savedVoiceKey) ?? automatic; } catch {}
@@ -263,7 +264,7 @@ function bindVoice(form,entry,log,send) {
     if (enabled) stop('Tap Talk to resume.');
     else synth.cancel();
     updateVoices();
-    const spoken=utterance('Hi. Tell me what we’re working on.');
+    const spoken=utterance(personalVoice?'Hey, how’s your day going?':'Hi. Tell me what we’re working on.');
     spoken.onerror=()=>{ voiceStatus.textContent='This voice couldn’t play on this device. Try a different one.'; };
     synth.speak(spoken);
   },true);
@@ -436,7 +437,7 @@ async function chat(parent, mode) {
     entry.value = '';
     await send(prompt.trim());
   });
-  bindVoice(form,entry,log,send);
+  bindVoice(form,entry,log,send,mode);
   if (isOwner() && !personal) {
     browserPanel(parent,entry);
     const support = panel(parent,'Existing Manager tools');

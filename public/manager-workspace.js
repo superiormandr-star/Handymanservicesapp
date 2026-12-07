@@ -548,6 +548,7 @@ async function chat(parent, mode) {
       const browserRequest = isOwner() && !personal && /^\s*(?:please\s+)?open\s+(https:\/\/\S+)\s*$/i.exec(prompt);
       const browserStatusRequest = isOwner() && !personal && /(?:chrome|browser|internet|web access)/i.test(prompt) && /(?:access|connect|can you|capab|have|status)/i.test(prompt) && !browserRequest;
       const supplierRequest=canUsePhoto && !attached && requestsSupplierResearch(prompt);
+      const rateRequest=canUsePhoto && /\b(?:find|check|look up|show|source|current|latest)\b.*\b(?:prevailing wages?|prevailing rates?)\b/i.test(prompt);
       let prepared;
       if (attached) {
         prepared=await preparePhoto(attached);
@@ -555,7 +556,8 @@ async function chat(parent, mode) {
         indicate('Reviewing your photo…');
       } else if (supplierRequest) indicate('Looking up public supplier sources…');
       const result = attached ? await api('/photo',{data:{prompt,image:prepared}}) : supplierRequest ? await supplierResearch(prompt) :
-        browserRequest || browserStatusRequest ? {reply:'I use approved public sources only. I don’t control your browser or open personal tabs or signed-in websites.'} :
+        browserRequest || rateRequest ? await api('/public-rates',{data:browserRequest?{url:browserRequest[1]}:{}}) :
+        browserStatusRequest ? {reply:'I can check California DIR for current prevailing wage determinations or open its approved public rate index. I don’t have general web search or access to your browser.'} :
         await api(path,{data:{prompt,...(personal?{history}:{})}});
       if (id !== renderId) return;
       if (!result.reply) throw new Error('The Manager returned an empty reply.');

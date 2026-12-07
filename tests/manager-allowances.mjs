@@ -103,3 +103,19 @@ test('photo review is owner-only and stores the text exchange, not the image',as
   assert.match(record.prompt,/^\[Photo reviewed\]/);
   assert.doesNotMatch(JSON.stringify(record),/base64/);
 });
+
+test('authenticated Manager keeps follow-up dimensions and warns owner about a loss without writing records',async()=>{
+  const {call,sqlite,lastPrompt}=await fixture();
+  const ask=async prompt=>{
+    const r=await call('/chat',{prompt});
+    assert.equal(r.status,200);
+    return (await r.json()).reply;
+  };
+  assert.match(await ask('How much concrete for a 40-by-30-foot slab, 4 inches thick?'),/14\.81 cubic yards/);
+  await ask('Thanks');
+  assert.match(await ask('What if I make it 5 inches?'),/18\.52 cubic yards/);
+  assert.match(await ask('I’m bidding $2,000. The job will cost me $2,200.'),/lose \$200/);
+  assert.equal(lastPrompt(),'');
+  for (const table of ['estimates','bids','chat_usage'])
+    assert.equal(sqlite.prepare('SELECT count(*) AS n FROM spc2_manager_'+table).get().n,0);
+});

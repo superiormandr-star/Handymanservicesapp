@@ -82,3 +82,36 @@ test('legacy tool chatter cannot contaminate a new reply or appear in its rewrit
   assert.equal(inputs.length,2);
   for (const input of inputs) assert.ok(!input.some(message=>message.role==='assistant' && /server operations/i.test(message.content)));
 });
+
+test('owner slab revisions after complete answers and casual turns stay on one job',async()=>{
+  const {ask,system}=harness();
+  assert.match((await ask('How much concrete for my 40-by-30-foot slab, 4 inches thick?')).reply,/14\.81 cubic yards/);
+  await ask('Thanks');
+  assert.match((await ask('What if I make it 5 inches?')).reply,/18\.52 cubic yards/);
+  assert.match((await ask('Make it 6 inches instead.')).reply,/22\.22 cubic yards/);
+  assert.equal(system.length,0);
+});
+
+test('new topics do not carry old slab dimensions into an ambiguous request',async()=>{
+  const {ask,system}=harness(['What are the dimensions of the new job?','Which project are we on?']);
+  await ask('How much concrete for a 40 ft by 30 ft slab, 4 inches thick?');
+  await ask('New project: help me with the washout.');
+  assert.match((await ask('Make it 5 inches instead.')).reply,/Which project/);
+  assert.equal(system.length,2);
+  assert.match(system[1],/Do not roleplay/);
+});
+
+test('owner quotes get an honest margin check, with no provider call',async()=>{
+  const {ask,system}=harness();
+  assert.match((await ask('I’m bidding $2,000 and the job will cost me $2,200. Sound good?')).reply,/lose \$200/);
+  assert.match((await ask('My quote is $2,200. Total cost is $2,200. Good?')).reply,/breaks even/);
+  assert.match((await ask('I’m charging $2,500. Total cost is $2,200.')).reply,/\$300 above the costs/);
+  assert.equal(system.length,0);
+});
+
+test('partial bid costs are not treated as an all-in total or routed to a write',async()=>{
+  const {ask,system}=harness(['What are your labor and overhead costs?']);
+  const r=await ask('I’m bidding $2,000 and materials cost $1,000 plus freight.');
+  assert.match(r.reply,/labor and overhead/);
+  assert.match(system[0],/instead of endorsing the plan/);
+});

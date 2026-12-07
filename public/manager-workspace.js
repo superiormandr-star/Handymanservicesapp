@@ -218,21 +218,21 @@ function bindVoice(form,entry,log,send) {
   let selection=automatic;
   try { selection=localStorage.getItem(savedVoiceKey) ?? automatic; } catch {}
   const footnote=el('small',controls,'Voices available on this device.','muted');
+  const englishVoices=()=>synth.getVoices().filter(v=>/^en(?:[-_]|$)/i.test(v.lang));
   function preferredVoice(voices) {
-    const english=voices.filter(v=>/^en[-_]/i.test(v.lang));
     const score=v=> (/female|samantha|jenny|aria|ava|emma|serena|zira|susan|karen|tessa|allison|joanna|salli|victoria|moira|fiona|google us english/i.test(v.name)?100:0)+(/natural|neural|premium|enhanced/i.test(v.name)?40:0)+(/^en-US$/i.test(v.lang)?10:0);
-    return english.filter(v=>score(v)>=100).sort((a,b)=>score(b)-score(a))[0];
+    return [...voices].sort((a,b)=>score(b)-score(a))[0];
   }
   function updateVoices() {
-    const voices=synth.getVoices();
-    picker.replaceChildren(new Option('Recommended',automatic),new Option('Device default',''));
+    const voices=englishVoices();
+    picker.replaceChildren(new Option('Recommended',automatic),new Option('Device default (English)',''));
     for (const voice of voices) picker.add(new Option(voice.name+' · '+voice.lang,voice.voiceURI));
     picker.value = selection === '' || voices.some(v=>v.voiceURI===selection) ? selection : automatic;
-    footnote.textContent = voices.length ? 'Voices available on this device.' : 'Android hasn’t provided a voice list yet.';
+    footnote.textContent = voices.length ? 'English voices available on this device.' : 'No English voices listed. Using the Android English default.';
   }
   function utterance(text) {
     const spoken=new SpeechSynthesisUtterance(text);
-    const voices=synth.getVoices();
+    const voices=englishVoices();
     const voice = picker.value === automatic ? preferredVoice(voices) : voices.find(v=>v.voiceURI===picker.value);
     spoken.lang=voice?.lang || recognition.lang;
     if (voice) spoken.voice=voice;

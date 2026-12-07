@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-test('uses selected voice, preserves device default, and listens again after each reply', async()=>{
+test('uses selected voice, hides foreign voices, preserves English default, and listens again after each reply', async()=>{
   const source=fs.readFileSync(new URL('../public/manager-workspace.js',import.meta.url),'utf8');
   const bind=source.slice(source.indexOf('function bindVoice('),source.indexOf('function browserPanel('));
   const natural={voiceURI:'natural',name:'Jenny Neural',lang:'en-US'};
   const german={voiceURI:'german',name:'Deutsch',lang:'de-DE'};
-  const spoken=[],buttons={},prefs=new Map();
+  const spoken=[],buttons={},prefs=new Map(),options=[];
   let recognition,picker,starts=0;
   const utterance=class { constructor(text) {this.text=text;} };
   const c={
@@ -22,7 +22,7 @@ test('uses selected voice, preserves device default, and listens again after eac
     document:{documentElement:{lang:'en-US'}},
     el:()=>({setAttribute(){}}),
     Option:class {constructor(_label,value){this.value=value;}},
-    field:()=>picker={parentElement:{classList:{add(){}}},replaceChildren(){},add(){}},
+    field:()=>picker={parentElement:{classList:{add(){}}},replaceChildren(...entries){options.splice(0,options.length,...entries);},add(entry){options.push(entry);}},
     button:(_p,label,fn)=>buttons[label]={fn,classList:{add(){}},setAttribute(){}},
     localStorage:{getItem:k=>prefs.get(k),setItem:(k,v)=>prefs.set(k,v)},
     SpeechSynthesisUtterance:utterance,stopVoice:null,setTimeout,clearTimeout
@@ -33,10 +33,11 @@ test('uses selected voice, preserves device default, and listens again after eac
   assert.equal(picker.value,'__auto__');
   buttons['Preview voice'].fn();
   assert.equal(spoken.at(-1).voice,natural);
-  picker.value='german'; picker.onchange();
+  assert.ok(!options.some(v=>v.value==='german'));
+  picker.value='natural'; picker.onchange();
   buttons['Preview voice'].fn();
-  assert.equal(spoken.at(-1).voice,german);
-  assert.equal(spoken.at(-1).lang,'de-DE');
+  assert.equal(spoken.at(-1).voice,natural);
+  assert.equal(spoken.at(-1).lang,'en-US');
   picker.value=''; picker.onchange();
   buttons['Talk'].fn();
   const event={results:[Object.assign([{transcript:'4 inches'}],{isFinal:true})]};

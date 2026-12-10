@@ -1,3 +1,5 @@
+import {membershipLifecycle} from './spc2-webhook-lifecycle.mjs';
+import {prepareBillingProjection} from './spc2-billing-projection.mjs';
 import {DOT_POLICY_VERSION,dotPolicyAcceptance} from './dot-operational-policy.mjs';
 import {recordDotDailyReport} from './dot-daily-operations.mjs';
 import {dotEstimateFeedbackApi} from './dot-estimate-feedback.mjs';
@@ -364,13 +366,33 @@ async function spc2MembershipApi(request,env,url){
  const duplicate=await env.DB.prepare('SELECT id FROM spc2_membership_webhook_events WHERE id=?').bind(event.id).first();
  if(duplicate)return spc2Json({received:true,duplicate:true});
  const application=matches[0],bad=/CANCELLED|SUSPENDED|EXPIRED|PAYMENT\.FAILED|SALE\.(REFUNDED|REVERSED)/.test(event.event_type);
- const active=!bad&&spc2SubscriptionPaid(subscription,plan);
- const at=new Date().toISOString(),paymentStatus=active?'confirmed':bad?'stopped':'awaiting_confirmed_payment',status=active?'active':'pending';
+ const now=Date.now(),at=new Date(now).toISOString();
+ let active=!bad&&spc2SubscriptionPaid(subscription,plan);
+ let paymentStatus=active?'confirmed':bad?'stopped':'awaiting_confirmed_payment',status=active?'active':'pending';
+ let projection=[];
+ if(env.SPC2_BILLING_LIFECYCLE==='1'){
+  try{
+   const binding=await env.DB.prepare('SELECT b.membership_id,s.paid_through_at,s.status FROM spc2_billing_bindings b LEFT JOIN dot_member_subscriptions s ON s.id=b.membership_id WHERE b.application_id=?').bind(application.id).first();
+   if(!binding)return spc2Error('Verified membership binding unavailable',503);
+   const prior=Number(binding.paid_through_at);
+   const next=Date.parse(subscription.billing_info?.next_billing_time||'');
+   const paid=spc2SubscriptionPaid(subscription,plan);
+   // A refunded or reversed cycle requires owner review; unrelated events cannot reactivate it.
+   const held=binding.status==='suspended'&&!prior;
+   const lifecycle=membershipLifecycle({providerStatus:subscription.status,eventType:event.event_type,paid:paid&&!held,priorPaidThrough:prior,nextBillingAt:next,now});
+   active=lifecycle.active;
+   status=active?'active':'pending';
+   paymentStatus=active?'confirmed':lifecycle.review?'awaiting_confirmed_payment':'stopped';
+   projection=await prepareBillingProjection(env.DB,application.id,{packageKey:plan.industry+'-'+plan.tier,packageLabel:plan.industry+' '+plan.tier,monthlyCents:Math.round(Number(plan.amount)*100),status:held?'suspended':lifecycle.status,nextBillingAt:Number.isFinite(next)?next:null,paidThroughAt:lifecycle.paidThroughAt,verifiedAt:now});
+   if(projection.length!==1)return spc2Error('Membership projection unavailable',503);
+  }catch{return spc2Error('Membership lifecycle verification unavailable',503)}
+ }
  try{
   await env.DB.batch([
    env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,at),
    env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=? AND changes()=1')
-    .bind(id,paymentStatus,status,at,application.id)
+    .bind(id,paymentStatus,status,at,application.id),
+   ...projection
   ]);
  }catch{return spc2Error('Subscription update could not be saved',503)}
  return spc2Json({received:true,activation:active?'active':'pending'});

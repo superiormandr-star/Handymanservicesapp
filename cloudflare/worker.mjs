@@ -109,7 +109,15 @@ const spc2Plans=Object.freeze({
  'construction-elite':{industry:'construction',tier:'elite',planId:'P-1JG93932CP734950ANL5F2DI',amount:'149.00'},
  'automotive-essential':{industry:'automotive',tier:'essential',planId:'P-2K759018XE8664423NL5GR2I',amount:'25.00'},
  'automotive-professional':{industry:'automotive',tier:'professional',planId:'P-38662930HA324233RNL5GVMI',amount:'60.00'},
- 'automotive-elite':{industry:'automotive',tier:'elite',planId:'P-8WL58047SB8224218NL5GUEI',amount:'100.00'}
+ 'automotive-elite':{industry:'automotive',tier:'elite',planId:'P-8WL58047SB8224218NL5GUEI',amount:'100.00'},
+ 'contractor-contractor1':{industry:'contractor',tier:'contractor1',planId:'P-78M36146NG2271604NMNCSAQ',amount:'950.00'},
+ 'contractor-contractor2':{industry:'contractor',tier:'contractor2',planId:'P-7XH35912YY1385600NMNCS4A',amount:'3500.00'},
+ 'contractor-contractor3':{industry:'contractor',tier:'contractor3',planId:'P-0U451166VU196642YNMNCTWA',amount:'10000.00'},
+ 'bids-monitor':{industry:'bids',tier:'monitor',planId:'P-9V975024UU785202JNMKIZ7I',amount:'399.00'},
+ 'bids-managed':{industry:'bids',tier:'managed',planId:'P-45S29523112656828NMKI3CY',amount:'1000.00'},
+ 'bids-executive':{industry:'bids',tier:'executive',planId:'P-2HH129736A541025CNMKIX4A',amount:'1750.00'},
+ 'business-management-premium':{industry:'business-management',tier:'premium',planId:'P-7DS43719F4730753VNMNCV4Q',amount:'7000.00'},
+ 'customer-membership':{industry:'customer',tier:'membership',planId:'P-25E59704933434212NMNB4YI',amount:'9.99'}
 });
 const spc2Clean=(v,n)=>String(v===undefined||v===null?'':v).trim().slice(0,n);
 async function spc2ReadJson(request,max=16384){
@@ -212,7 +220,7 @@ async function spc2MembershipApi(request,env,url){
    areas=spc2Clean(mode==='states'?data.coverageStates:data.coverageAreas,400);
   const plan=spc2Plans[industry+'-'+tier],zip=spc2Clean(data.coverageZip,5),radius=Number(data.coverageRadius);
   const locations=areas.split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,25);
-  if(!plan||business.length<3||city.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||
+  if(!['construction','automotive'].includes(industry)||!plan||business.length<3||city.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||
      services.length<3||!['cities','radius','states'].includes(mode)||
     (mode==='radius'?(!/^\d{5}$/.test(zip)||![5,10,15,25,50,75,100,150].includes(radius)):!locations.length))
     return spc2Error('Complete the business, membership, email, services and service area fields');
@@ -224,7 +232,7 @@ async function spc2MembershipApi(request,env,url){
     mode,JSON.stringify(mode==='radius'?{zip,radius}:{locations}), 'awaiting_paypal','pending',hash,at,at).run();
   }catch{return spc2Error('Application could not be saved. Please retry.',503)}
   return spc2Json({ok:true,requestId:id,accessKey:access,packageKey:industry+'-'+tier,
-   checkoutUrl:'https://www.paypal.com/webapps/billing/plans/subscribe?plan_id='+plan.planId,
+   checkoutUrl:null,
    activation:'pending_payment',automaticCheckoutAvailable:spc2PaymentConfig(env),message:'Application saved. Continue to secure recurring PayPal checkout.'},201);
  }
  if(path==='/api/membership/status'){

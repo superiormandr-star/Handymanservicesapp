@@ -162,7 +162,15 @@ const spc2Plans=Object.freeze({
  'construction-elite':{industry:'construction',tier:'elite',planId:'P-1JG93932CP734950ANL5F2DI',amount:'149.00'},
  'automotive-essential':{industry:'automotive',tier:'essential',planId:'P-2K759018XE8664423NL5GR2I',amount:'25.00'},
  'automotive-professional':{industry:'automotive',tier:'professional',planId:'P-38662930HA324233RNL5GVMI',amount:'60.00'},
- 'automotive-elite':{industry:'automotive',tier:'elite',planId:'P-8WL58047SB8224218NL5GUEI',amount:'100.00'}
+ 'automotive-elite':{industry:'automotive',tier:'elite',planId:'P-8WL58047SB8224218NL5GUEI',amount:'100.00'},
+ 'contractor-contractor1':{industry:'contractor',tier:'contractor1',planId:'P-78M36146NG2271604NMNCSAQ',amount:'950.00'},
+ 'contractor-contractor2':{industry:'contractor',tier:'contractor2',planId:'P-7XH35912YY1385600NMNCS4A',amount:'3500.00'},
+ 'contractor-contractor3':{industry:'contractor',tier:'contractor3',planId:'P-0U451166VU196642YNMNCTWA',amount:'10000.00'},
+ 'bids-monitor':{industry:'bids',tier:'monitor',planId:'P-9V975024UU785202JNMKIZ7I',amount:'399.00'},
+ 'bids-managed':{industry:'bids',tier:'managed',planId:'P-45S29523112656828NMKI3CY',amount:'1000.00'},
+ 'bids-executive':{industry:'bids',tier:'executive',planId:'P-2HH129736A541025CNMKIX4A',amount:'1750.00'},
+ 'business-management-premium':{industry:'business-management',tier:'premium',planId:'P-7DS43719F4730753VNMNCV4Q',amount:'7000.00'},
+ 'customer-membership':{industry:'customer',tier:'membership',planId:'P-25E59704933434212NMNB4YI',amount:'9.99'}
 });
 const spc2Clean=(v,n)=>String(v===undefined||v===null?'':v).trim().slice(0,n);
 async function spc2ReadJson(request,max=16384){
@@ -185,7 +193,7 @@ async function spc2PayPalProvider(env,endpoint,opt={}){
   method:opt.method||'GET',headers:{authorization:'Bearer '+token,'content-type':'application/json',...(opt.headers||{})},
   ...(opt.body?{body:JSON.stringify(opt.body)}:{})});
  if(!response.ok)throw Error('PayPal request failed');
- return response.json();
+ return response.status===204?null:response.json();
 }
 function spc2PlanForSub(sub){
  const result=Object.values(spc2Plans).find(p=>p.planId===sub.plan_id);
@@ -249,9 +257,35 @@ async function spc2CreateSubscriptionCheckout(request,env){
  }catch{return spc2Error('PayPal cannot authorize this membership right now; no additional payment was submitted',503)}
 }
 
+async function spc2CancelMembership(request,env){
+ if(!spc2PaymentConfig(env))return spc2Error('PayPal connection unavailable',503);
+ let body;try{body=await spc2ReadJson(request)}catch{return spc2Error('Invalid cancellation request')}
+ const id=spc2Clean(body?.requestId,36),key=spc2Clean(request.headers.get('x-membership-key'),64);
+ if(body?.confirm!==true)return spc2Error('Explicit cancellation confirmation required',400);
+ if(!/^[0-9a-f-]{36}$/.test(id)||!/^[0-9a-f]{64}$/.test(key))return spc2Error('Member access required',401);
+ const record=await env.DB.prepare('SELECT id,industry,tier,access_hash,paypal_subscription_id FROM spc2_applications WHERE id=?').bind(id).first();
+ if(!record||await spc2Hash(key)!==record.access_hash)return spc2Error('Membership not found',404);
+ const subId=record.paypal_subscription_id,plan=spc2Plans[record.industry+'-'+record.tier];
+ if(!plan||!/^I-[A-Z0-9]+$/.test(subId||''))return spc2Error('No linked subscription',409);
+ try{
+  const endpoint='/v1/billing/subscriptions/'+encodeURIComponent(subId);
+  let sub=await spc2PayPalProvider(env,endpoint);
+  if(sub.id!==subId||sub.custom_id!==id||sub.plan_id!==plan.planId)return spc2Error('Subscription ownership mismatch',409);
+  if(sub.status!=='CANCELLED'){
+   if(!['ACTIVE','SUSPENDED','APPROVED'].includes(sub.status))return spc2Error('Subscription cannot be cancelled in its current state',409);
+   await spc2PayPalProvider(env,endpoint+'/cancel',{method:'POST',body:{reason:'Member requested cancellation'}});
+   sub=await spc2PayPalProvider(env,endpoint);
+  }
+  if(sub.id!==subId||sub.custom_id!==id||sub.plan_id!==plan.planId||sub.status!=='CANCELLED')
+   return spc2Json({status:'pending_verification',message:'Cancellation not yet confirmed by PayPal'},202);
+  return spc2Json({status:'cancelled',subscriptionId:subId,message:'PayPal confirmed cancellation; paid-through access is subject to verified billing records'});
+ }catch{return spc2Error('Cancellation could not be verified; check subscription status before retrying',503)}
+}
+
 async function spc2MembershipApi(request,env,url){
  const path=url.pathname;
- if(!['/api/join','/api/membership/status','/api/membership-checkout','/api/paypal/webhook'].includes(path))return null;
+ if(!['/api/join','/api/membership/status','/api/membership-checkout','/api/membership/cancel','/api/paypal/webhook'].includes(path))return null;
+ if(path==='/api/membership/cancel')return request.method==='POST'?spc2CancelMembership(request,env):spc2Error('POST required',405);
  if(path==='/api/membership-checkout')return request.method==='POST'?spc2CreateSubscriptionCheckout(request,env):spc2Error('POST required',405);
  if(path==='/api/join'){
   if(request.method!=='POST')return spc2Error('POST required',405);
@@ -265,7 +299,7 @@ async function spc2MembershipApi(request,env,url){
    areas=spc2Clean(mode==='states'?data.coverageStates:data.coverageAreas,400);
   const plan=spc2Plans[industry+'-'+tier],zip=spc2Clean(data.coverageZip,5),radius=Number(data.coverageRadius);
   const locations=areas.split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,25);
-  if(!plan||business.length<3||city.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||
+  if(!['construction','automotive'].includes(industry)||!plan||business.length<3||city.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||
      services.length<3||!['cities','radius','states'].includes(mode)||
     (mode==='radius'?(!/^\d{5}$/.test(zip)||![5,10,15,25,50,75,100,150].includes(radius)):!locations.length))
     return spc2Error('Complete the business, membership, email, services and service area fields');
@@ -277,7 +311,7 @@ async function spc2MembershipApi(request,env,url){
     mode,JSON.stringify(mode==='radius'?{zip,radius}:{locations}), 'awaiting_paypal','pending',hash,at,at).run();
   }catch{return spc2Error('Application could not be saved. Please retry.',503)}
   return spc2Json({ok:true,requestId:id,accessKey:access,packageKey:industry+'-'+tier,
-   checkoutUrl:'https://www.paypal.com/webapps/billing/plans/subscribe?plan_id='+plan.planId,
+   checkoutUrl:null,
    activation:'pending_payment',automaticCheckoutAvailable:spc2PaymentConfig(env),message:'Application saved. Continue to secure recurring PayPal checkout.'},201);
  }
  if(path==='/api/membership/status'){
@@ -313,7 +347,7 @@ async function spc2MembershipApi(request,env,url){
  let subscription;
  try{subscription=await spc2PayPalProvider(env,'/v1/billing/subscriptions/'+encodeURIComponent(id));}
  catch{return spc2Error('PayPal subscription verification unavailable',503)}
- const plan=spc2PlanForSub(subscription),email=spc2Clean(subscription.subscriber?.email_address,180).toLowerCase();
+ const plan=spc2PlanForSub(subscription);
  if(!plan||subscription.id!==id)return spc2Json({received:true,activation:'not_matched'});
  let livePlan;
  try{livePlan=await spc2PayPalProvider(env,'/v1/billing/plans/'+encodeURIComponent(plan.planId));}
@@ -323,22 +357,19 @@ async function spc2MembershipApi(request,env,url){
  const bound=(await env.DB.prepare('SELECT id,email,industry,tier,paypal_subscription_id FROM spc2_applications WHERE paypal_subscription_id=?')
   .bind(id).all()).results||[];
  const custom=spc2Clean(subscription.custom_id,36);
- let matches=bound;
- if(!matches.length&&/^[0-9a-f-]{36}$/.test(custom))
-  matches=(await env.DB.prepare('SELECT id,email,industry,tier,paypal_subscription_id FROM spc2_applications WHERE id=?').bind(custom).all()).results||[];
- if(!matches.length&&!custom&&email)
-  matches=(await env.DB.prepare("SELECT id,email,industry,tier,paypal_subscription_id FROM spc2_applications WHERE email=? AND industry=? AND tier=? AND status='pending' ORDER BY created_at DESC LIMIT 2").bind(email,plan.industry,plan.tier).all()).results||[];
+ const matches=bound;
  if(matches.length!==1||matches[0].industry!==plan.industry||matches[0].tier!==plan.tier||
-    (custom&&matches[0].id!==custom)||(!custom&&!bound.length&&matches[0].email!==email)||
-    (matches[0].paypal_subscription_id&&matches[0].paypal_subscription_id!==id))
+    matches[0].id!==custom||matches[0].paypal_subscription_id!==id)
    return spc2Json({received:true,activation:'no_unique_matching_application'});
+ const duplicate=await env.DB.prepare('SELECT id FROM spc2_membership_webhook_events WHERE id=?').bind(event.id).first();
+ if(duplicate)return spc2Json({received:true,duplicate:true});
  const application=matches[0],bad=/CANCELLED|SUSPENDED|EXPIRED|PAYMENT\.FAILED|SALE\.(REFUNDED|REVERSED)/.test(event.event_type);
  const active=!bad&&spc2SubscriptionPaid(subscription,plan);
  const at=new Date().toISOString(),paymentStatus=active?'confirmed':bad?'stopped':'awaiting_confirmed_payment',status=active?'active':'pending';
  try{
   await env.DB.batch([
    env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,at),
-   env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=?')
+   env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=? AND changes()=1')
     .bind(id,paymentStatus,status,at,application.id)
   ]);
  }catch{return spc2Error('Subscription update could not be saved',503)}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Contractor Services | Superior ProConnect</title>
+<link rel="stylesheet" href="/workspace.css"><script src="/dot-contractor-workspace.js" defer></script></head>
+<body><header><a href="/" class="pro-brand"><img src="/logos/Superior_ProConnect_Master.jpg" alt="" width="42" height="42">SUPERIOR <strong>PROCONNECT</strong></a><span>SITE B</span></header>
+<main><section class="card"><p class="eyebrow">CONSTRUCTION SITE B</p><h1>Contractor Services</h1>
+<p>Licensed contractors apply for review before accessing a board. Each independently activated membership opens only its own board. Bids and Automotive are separate.</p>
+<p><a href="/#construction">Handyman Services</a> · <a href="/bid-intelligence.html">Bid Desk</a></p>
+<p role="status" id="contractor-status"></p>
+<section id="contractor-entry">
+<h2>Apply for review</h2><form id="contractor-apply">
+<label>Which service do you provide?<select name="providerType"><option value="contractor">Licensed contractor services</option><option value="handyman">Handyman services</option></select></label>
+<label>Business name <input name="business" required maxlength="100" autocomplete="organization"></label>
+<label>Business email <input name="email" required maxlength="180" autocomplete="email" type="email"></label>
+<label>California license number <input name="licenseNumber" required maxlength="12" inputmode="numeric"></label>
+<button>Request review</button></form>
+<p id="contractor-key-label" hidden>Save this private access key now. Do not send it to anyone.</p>
+<input id="new-contractor-key" aria-label="New private access key" readonly hidden>
+<h2>Already applied?</h2><form id="contractor-signin">
+<label>Private contractor key <input name="key" required minlength="64" maxlength="64" type="password" autocomplete="off"></label><button>Open workspace</button></form>
+</section>
+<section id="contractor-dashboard" hidden><h2 id="contractor-business"></h2><button id="contractor-logout" type="button" class="secondary">Sign out</button>
+<p id="contractor-review"></p>
+<form id="contractor-reconsider" hidden><label>Why should we review again? <textarea name="justification" required minlength="10" maxlength="500"></textarea></label><button>Request reconsideration</button></form>
+<div id="contractor-boards"></div><p><button id="contractor-estimates" class="secondary" type="button">My submitted estimates</button></p><div id="contractor-jobs"></div></section></section></main></body></html>

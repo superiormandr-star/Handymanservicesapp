@@ -308,13 +308,15 @@ async function spc2MembershipApi(request,env,url){
  if(matches.length!==1||matches[0].industry!==plan.industry||matches[0].tier!==plan.tier||
     matches[0].id!==custom||matches[0].paypal_subscription_id!==id)
    return spc2Json({received:true,activation:'no_unique_matching_application'});
+ const duplicate=await env.DB.prepare('SELECT id FROM spc2_membership_webhook_events WHERE id=?').bind(event.id).first();
+ if(duplicate)return spc2Json({received:true,duplicate:true});
  const application=matches[0],bad=/CANCELLED|SUSPENDED|EXPIRED|PAYMENT\.FAILED|SALE\.(REFUNDED|REVERSED)/.test(event.event_type);
  const active=!bad&&spc2SubscriptionPaid(subscription,plan);
  const at=new Date().toISOString(),paymentStatus=active?'confirmed':bad?'stopped':'awaiting_confirmed_payment',status=active?'active':'pending';
  try{
   await env.DB.batch([
    env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,at),
-   env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=?')
+   env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=? AND changes()=1')
     .bind(id,paymentStatus,status,at,application.id)
   ]);
  }catch{return spc2Error('Subscription update could not be saved',503)}

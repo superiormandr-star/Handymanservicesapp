@@ -140,7 +140,7 @@ async function spc2PayPalProvider(env,endpoint,opt={}){
   method:opt.method||'GET',headers:{authorization:'Bearer '+token,'content-type':'application/json',...(opt.headers||{})},
   ...(opt.body?{body:JSON.stringify(opt.body)}:{})});
  if(!response.ok)throw Error('PayPal request failed');
- return response.json();
+ return response.status===204?null:response.json();
 }
 function spc2PlanForSub(sub){
  const result=Object.values(spc2Plans).find(p=>p.planId===sub.plan_id);
@@ -204,9 +204,35 @@ async function spc2CreateSubscriptionCheckout(request,env){
  }catch{return spc2Error('PayPal cannot authorize this membership right now; no additional payment was submitted',503)}
 }
 
+async function spc2CancelMembership(request,env){
+ if(!spc2PaymentConfig(env))return spc2Error('PayPal connection unavailable',503);
+ let body;try{body=await spc2ReadJson(request)}catch{return spc2Error('Invalid cancellation request')}
+ const id=spc2Clean(body?.requestId,36),key=spc2Clean(request.headers.get('x-membership-key'),64);
+ if(body?.confirm!==true)return spc2Error('Explicit cancellation confirmation required',400);
+ if(!/^[0-9a-f-]{36}$/.test(id)||!/^[0-9a-f]{64}$/.test(key))return spc2Error('Member access required',401);
+ const record=await env.DB.prepare('SELECT id,industry,tier,access_hash,paypal_subscription_id FROM spc2_applications WHERE id=?').bind(id).first();
+ if(!record||await spc2Hash(key)!==record.access_hash)return spc2Error('Membership not found',404);
+ const subId=record.paypal_subscription_id,plan=spc2Plans[record.industry+'-'+record.tier];
+ if(!plan||!/^I-[A-Z0-9]+$/.test(subId||''))return spc2Error('No linked subscription',409);
+ try{
+  const endpoint='/v1/billing/subscriptions/'+encodeURIComponent(subId);
+  let sub=await spc2PayPalProvider(env,endpoint);
+  if(sub.id!==subId||sub.custom_id!==id||sub.plan_id!==plan.planId)return spc2Error('Subscription ownership mismatch',409);
+  if(sub.status!=='CANCELLED'){
+   if(!['ACTIVE','SUSPENDED','APPROVED'].includes(sub.status))return spc2Error('Subscription cannot be cancelled in its current state',409);
+   await spc2PayPalProvider(env,endpoint+'/cancel',{method:'POST',body:{reason:'Member requested cancellation'}});
+   sub=await spc2PayPalProvider(env,endpoint);
+  }
+  if(sub.id!==subId||sub.custom_id!==id||sub.plan_id!==plan.planId||sub.status!=='CANCELLED')
+   return spc2Json({status:'pending_verification',message:'Cancellation not yet confirmed by PayPal'},202);
+  return spc2Json({status:'cancelled',subscriptionId:subId,message:'PayPal confirmed cancellation; paid-through access is subject to verified billing records'});
+ }catch{return spc2Error('Cancellation could not be verified; check subscription status before retrying',503)}
+}
+
 async function spc2MembershipApi(request,env,url){
  const path=url.pathname;
- if(!['/api/join','/api/membership/status','/api/membership-checkout','/api/paypal/webhook'].includes(path))return null;
+ if(!['/api/join','/api/membership/status','/api/membership-checkout','/api/membership/cancel','/api/paypal/webhook'].includes(path))return null;
+ if(path==='/api/membership/cancel')return request.method==='POST'?spc2CancelMembership(request,env):spc2Error('POST required',405);
  if(path==='/api/membership-checkout')return request.method==='POST'?spc2CreateSubscriptionCheckout(request,env):spc2Error('POST required',405);
  if(path==='/api/join'){
   if(request.method!=='POST')return spc2Error('POST required',405);

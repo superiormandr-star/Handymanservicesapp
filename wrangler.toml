@@ -23,3 +23,8 @@ environment = "production"
 
 [ai]
 binding = "AI"
+
+# Hourly retry; the daily report handler deduplicates by Pacific calendar day.
+# No report runs until DOT_DAILY_OPERATIONS_ENABLED is explicitly enabled.
+[triggers]
+crons = ["15 * * * *"]

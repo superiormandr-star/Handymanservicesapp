@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Membership &amp; Credits | Superior ProConnect</title>
+<link rel="stylesheet" href="/dot-member-center.css">
+<script src="/dot-member-center.js" defer></script>
+</head>
+<body>
+<main>
+<a class="home" href="/">Superior ProConnect</a>
+<h1>Membership &amp; Credits Center</h1>
+<p>Check your memberships, billing history and credits in one place.</p>
+<form id="member-access">
+  <label for="member-role">Account type</label>
+  <select id="member-role">
+    <option value="customer">Customer</option>
+    <option value="contractor">Contractor</option>
+    <option value="professional">Professional</option>
+  </select>
+  <label for="member-key">Access key</label>
+  <input id="member-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-help" maxlength="512">
+  <small id="key-help">Customers can leave this blank if already signed in on this tab.</small>
+  <div class="controls"><button type="submit">View memberships</button><button type="button" class="quiet" id="member-clear" hidden>Clear this view</button></div>
+</form>
+<p id="member-status" role="status" aria-live="polite"></p>
+<section id="memberships" aria-label="Your memberships"></section>
+</main>
+</body>
+</html>

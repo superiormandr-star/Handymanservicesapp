@@ -1,0 +1,22 @@
+:root{color-scheme:dark;font:1rem/1.55 system-ui,sans-serif;background:#09172e;color:#eef3fb}
+*{box-sizing:border-box}
+main{max-width:56rem;margin:auto;padding:clamp(1rem,4vw,2.5rem)}
+h1,h2,h3,p{overflow-wrap:anywhere}
+h1,h2{line-height:1.2}
+a,.home{color:#ffdb83}
+a:hover{text-decoration-thickness:.15em}
+form,article{border:1px solid #526782;background:#102440;border-radius:.7rem;padding:clamp(1rem,3vw,1.5rem);margin:1.1rem 0;min-width:0}
+label,small{display:block;margin:.35rem 0}small{color:#d0ddeb}
+select,input,button{font:inherit;min-height:2.75rem;border-radius:.4rem}
+select,input{border:1px solid #8799b2;width:100%;max-width:29rem;background:#09172e;color:inherit;padding:.38rem .65rem}
+button{padding:.35rem .8rem;background:#ffdb83;color:#152030;border:1px solid transparent;font-weight:700;cursor:pointer}
+button.quiet{background:transparent;border-color:#9db2ce;color:#eef3fb}
+button:disabled{cursor:default;opacity:.64}
+:focus-visible{outline:.18rem solid #ffdb83;outline-offset:.18rem}
+.controls{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;margin:.8rem 0}
+.billing,.usage{padding-left:1.3rem}
+.billing li,.usage li{margin-bottom:.45rem;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.65rem;margin:1rem 0}
+dl>div{padding:.6rem;border:1px solid #526782;border-radius:.4rem;overflow-wrap:anywhere}
+dt{font-weight:650}dd{margin:0}
+[hidden]{display:none!important}

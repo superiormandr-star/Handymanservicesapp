@@ -1,3 +1,4 @@
+import { dotMembershipCenterApi } from './dot-membership-center.mjs';
 import { opportunityApi, sessionAuthorized } from './opportunity.mjs';
 import { managerApi } from './manager-api.mjs';
 import { restrictedContact } from './manager-leads.mjs';
@@ -350,6 +351,7 @@ export default {
         body.append('<script src="/business-manager.js" data-cookie="1" defer></script>',{html:true});
       }}).transform(response);
     }
+    { const result=await dotMembershipCenterApi(request,env,url); if(result)return result; }
     { const result = await opportunityApi(request,env); if(result)return result; }
     if(env.DOT_CUSTOMER_WORKFLOWS==='1'){ const result=await dotCustomerApi(request,env,url); if(result)return result; }
     { const result=await dotContractorApi(request,env,url); if(result)return result; }
@@ -371,18 +373,50 @@ export default {
       headers.set('cache-control','private, no-store');
       return new Response(response.body,{status:response.status,headers});
     }
-    if(request.method==='GET' && ['/', '/index.html','/bid-intelligence','/bid-intelligence.html'].includes(url.pathname)){
-      const homepage=url.pathname==='/'||url.pathname==='/index.html';
+    const assetPath=url.pathname.replace(/\.html$/,'').replace(/\/$/,'');
+    if(assetPath==='/membership-credits'){
+      if(env.DOT_MEMBERSHIP_CENTER!=='1')return spc2Error('Not found.',404);
+      if(!['GET','HEAD'].includes(request.method))return spc2Error('Method not allowed.',405);
+      const response=await env.ASSETS.fetch(request),headers=new Headers(response.headers);
+      headers.set('cache-control','private, no-store');
+      headers.set('content-security-policy',"frame-ancestors 'self'; base-uri 'none'");
+      headers.set('referrer-policy','no-referrer');
+      return new Response(response.body,{status:response.status,headers});
+    }
+    const memberPanel={
+      '':['#customer-account-panel','customer'],
+      '/index':['#customer-account-panel','customer'],
+      '/pro':['#workspace','professional'],
+      '/contractor-workspace':['#contractor-dashboard','contractor']
+    }[assetPath];
+    const memberEntry=env.DOT_MEMBERSHIP_CENTER==='1'&&request.method==='GET'&&
+      (memberPanel||assetPath==='/business-management'||assetPath==='/bid-intelligence');
+    const publicHomepageOrBid=['','/index','/bid-intelligence'].includes(assetPath);
+    if(request.method==='GET' && (publicHomepageOrBid||memberEntry)){
+      const homepage=assetPath===''||assetPath==='/index';
+      const memberMount=memberEntry?(homepage?['#customer-account-panel','customer']:memberPanel):null;
       const scripts=[];
       if(homepage&&env.DOT_CUSTOMER_WORKFLOWS==='1')scripts.push('<script src="/dot-customer-form.js" defer></script>');
       if(homepage&&env.DOT_CONTRACTOR_APPROVED_TERMS==='1')scripts.push('<p class="customer-note"><a href="/contractor-workspace.html">Construction Site B · Licensed Contractor Services</a></p><script src="/dot-contractor-customer.js" defer></script>');
       if(homepage&&env.DOT_BUSINESS_MANAGEMENT_WORKFLOWS==='1')scripts.push('<p class="customer-note"><a href="/business-management.html">Standalone Business Management Package</a></p>');
-      if(!homepage&&env.DOT_PER_PROJECT_WORKFLOWS==='1')scripts.push('<p class="bid-wrap"><a href="/dot-per-project.html">Calculate and request a Per Project Bid Desk package</a></p>');
-      if(scripts.length){
+      if(assetPath==='/bid-intelligence'&&env.DOT_PER_PROJECT_WORKFLOWS==='1')scripts.push('<p class="bid-wrap"><a href="/dot-per-project.html">Calculate and request a Per Project Bid Desk package</a></p>');
+      if(memberMount)scripts.push('<script src="/dot-member-center-mount.js" defer></script>');
+      if(scripts.length||memberEntry){
         const response=await env.ASSETS.fetch(request);
         if(response.ok&&response.headers.get('content-type')?.includes('text/html')){
           const rewrite=new HTMLRewriter().on('body',{element(body){body.append(scripts.filter(a=>a.startsWith('<script')).join(''),{html:true});}})
             .on(homepage?'.customer-page-heading':'#bid-intake',{element(el){el.append(scripts.filter(a=>a.startsWith('<p')).join(''),{html:true});}});
+          if(memberMount)rewrite.on(memberMount[0],{element(el){
+            const role=memberMount[1];
+            el.append('<details data-member-center="'+role+'"><summary>Membership &amp; Credits Center</summary>'+
+              '<p><a href="/membership-credits.html?role='+role+'">Open full Membership &amp; Credits Center</a></p></details>',{html:true});
+          }});
+          if(memberEntry&&(assetPath==='/pro'||!memberMount)){
+            const selector=assetPath==='/pro'?'#signin':assetPath==='/business-management'?'#onboarding':'#bid-intake';
+            rewrite.on(selector,{element(el){
+              el.append('<p><a href="/membership-credits.html?role=professional">Already a member? Open Membership &amp; Credits</a></p>',{html:true});
+            }});
+          }
           return rewrite.transform(response);
         }
         return response;

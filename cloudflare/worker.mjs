@@ -1,3 +1,4 @@
+import {enrollBillingSubject,bindCreatedSubjectSubscription,lookupSubjectSubscription} from './spc2-subject-billing.mjs';
 import {dotDivisionSelectionApi} from './dot-division-selection.mjs';
 import {membershipLifecycle} from './spc2-webhook-lifecycle.mjs';
 import {prepareBillingProjection,prepareBillingEventCursor} from './spc2-billing-projection.mjs';
@@ -226,6 +227,25 @@ function spc2PlanTermsMatch(live,plan){
 async function spc2CreateSubscriptionCheckout(request,env){
  if(!spc2PaymentConfig(env))return spc2Error('Automatic PayPal checkout connection is not configured yet',503);
  let body;try{body=await spc2ReadJson(request)}catch{return spc2Error('Invalid checkout request')}
+ if(body?.packageKey && /^(customer-membership|contractor-contractor[123])$/.test(body.packageKey)){
+  if(env.SPC2_SUBJECT_BILLING!=='1'||env.SPC2_BILLING_LIFECYCLE!=='1')return spc2Error('Account checkout not enabled',503);
+  try{
+   const plan=spc2Plans[body.packageKey];
+   const result=await enrollBillingSubject({request,env,packageKey:body.packageKey});
+   if(!result.enrollment)return spc2Error(result.code,result.status);
+   const e=result.enrollment;
+   const live=await spc2PayPalProvider(env,'/v1/billing/plans/'+encodeURIComponent(plan.planId));
+   if(!spc2PlanTermsMatch(live,plan))return spc2Error('PayPal plan mismatch',409);
+   const existing=await env.DB.prepare('SELECT subscription_id FROM spc2_subject_billing_subscriptions WHERE enrollment_id=?').bind(e.id).first();
+   const origin=new URL(request.url).origin;
+   const sub=existing?await spc2PayPalProvider(env,'/v1/billing/subscriptions/'+encodeURIComponent(existing.subscription_id)):await spc2PayPalProvider(env,'/v1/billing/subscriptions',{method:'POST',headers:{'PayPal-Request-Id':e.id},body:{plan_id:plan.planId,custom_id:e.id,application_context:{brand_name:'Superior ProConnect',user_action:'SUBSCRIBE_NOW',return_url:origin+'/',cancel_url:origin+'/'}}});
+   const binding=existing?await lookupSubjectSubscription({db:env.DB,subscriptionId:sub.id,customId:sub.custom_id,packageKey:e.packageKey,planId:sub.plan_id}):await bindCreatedSubjectSubscription({db:env.DB,enrollment:e,providerSubscription:sub,expectedPlanId:plan.planId});
+   if(!binding||binding.id!==e.id||sub.plan_id!==plan.planId)return spc2Error('Subscription ownership mismatch',409);
+   const href=sub.links?.find(x=>x.rel==='approve')?.href;
+   const u=href?new URL(href):null;
+   return spc2Json({status:sub.status,checkoutUrl:u?.protocol==='https:'&&u.hostname==='www.paypal.com'?u.href:null});
+  }catch{return spc2Error('Account checkout unavailable',503)}
+ }
  const requestId=spc2Clean(body?.requestId,36),key=spc2Clean(body?.accessKey,64);
  if(!/^[a-f0-9-]{36}$/.test(requestId)||!/^[a-f0-9]{64}$/.test(key))return spc2Error('Valid application access required',401);
  const record=await env.DB.prepare('SELECT id,industry,tier,access_hash,status,paypal_subscription_id FROM spc2_applications WHERE id=?').bind(requestId).first();
@@ -368,6 +388,27 @@ async function spc2MembershipApi(request,env,url){
  const bound=(await env.DB.prepare('SELECT id,email,industry,tier,paypal_subscription_id FROM spc2_applications WHERE paypal_subscription_id=?')
   .bind(id).all()).results||[];
  const custom=spc2Clean(subscription.custom_id,36);
+ if(!bound.length && env.SPC2_SUBJECT_BILLING==='1' && env.SPC2_BILLING_LIFECYCLE==='1' && ['customer','contractor'].includes(plan.industry)){
+  try{
+   const packageKey=plan.industry+'-'+plan.tier;
+   const binding=await lookupSubjectSubscription({db:env.DB,subscriptionId:id,customId:custom,packageKey,planId:plan.planId});
+   if(!binding)return spc2Error('Verified account binding unavailable',503);
+   const now=Date.now(),eventAt=Date.parse(event.create_time||'');
+   if(!Number.isSafeInteger(eventAt)||eventAt<=0||eventAt>now+300000)return spc2Error('Invalid provider event time',400);
+   const prior=await env.DB.prepare('SELECT paid_through_at FROM dot_member_subscriptions WHERE id=?').bind(binding.membershipId).first();
+   const next=Date.parse(subscription.billing_info?.next_billing_time||'');
+   const reversal=/SALE\.(REFUNDED|REVERSED)$/.test(event.event_type);
+   const lifecycle=membershipLifecycle({providerStatus:subscription.status,eventType:event.event_type,paid:spc2SubscriptionPaid(subscription,plan),priorPaidThrough:Number(prior?.paid_through_at),nextBillingAt:next,now});
+   const log=env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,new Date(now).toISOString());
+   const cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal:reversal});
+   const projection=env.DB.prepare(`INSERT INTO dot_member_subscriptions (id,subject_role,subject_id,package_key,package_label,monthly_cents,status,next_billing_at,paid_through_at,verified_at,credit_mode)
+    SELECT ?,?,?,?,?,?,?,?,?,?,'unknown' WHERE changes()=1
+    ON CONFLICT(id) DO UPDATE SET status=excluded.status,next_billing_at=excluded.next_billing_at,paid_through_at=excluded.paid_through_at,verified_at=excluded.verified_at
+    WHERE dot_member_subscriptions.subject_role=excluded.subject_role AND dot_member_subscriptions.subject_id=excluded.subject_id AND dot_member_subscriptions.package_key=excluded.package_key`).bind(binding.membershipId,binding.subjectRole,binding.subjectId,packageKey,packageKey,Math.round(Number(plan.amount)*100),lifecycle.status,Number.isFinite(next)?next:null,lifecycle.paidThroughAt,now);
+   const results=await env.DB.batch([log,cursor,projection]);
+   return spc2Json({received:true,activation:results[2]?.meta?.changes===1?(lifecycle.active?'active':'pending'):'unchanged'});
+  }catch{return spc2Error('Account billing update unavailable',503)}
+ }
  const matches=bound;
  if(matches.length!==1||matches[0].industry!==plan.industry||matches[0].tier!==plan.tier||
     matches[0].id!==custom||matches[0].paypal_subscription_id!==id)

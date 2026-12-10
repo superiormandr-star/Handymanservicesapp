@@ -308,9 +308,12 @@ async function spc2MembershipApi(request,env,url){
   const at=new Date().toISOString(),id=crypto.randomUUID(),access=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const hash=await spc2Hash(access);
   try{
-   await env.DB.prepare('INSERT INTO spc2_applications(id,business,email,city,phone,industry,tier,services_json,coverage_mode,coverage_json,payment_status,status,access_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+   const applicationInsert=env.DB.prepare('INSERT INTO spc2_applications(id,business,email,city,phone,industry,tier,services_json,coverage_mode,coverage_json,payment_status,status,access_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
    .bind(id,business,email,city,phone,industry,tier,JSON.stringify(services.split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean)),
-    mode,JSON.stringify(mode==='radius'?{zip,radius}:{locations}), 'awaiting_paypal','pending',hash,at,at).run();
+    mode,JSON.stringify(mode==='radius'?{zip,radius}:{locations}), 'awaiting_paypal','pending',hash,at,at);
+   if(env.SPC2_BILLING_LIFECYCLE==='1'){
+    await env.DB.batch([applicationInsert,env.DB.prepare('INSERT INTO spc2_billing_bindings(application_id,membership_id,subject_role,subject_id,package_key,created_at) VALUES(?,?,?,?,?,?)').bind(id,crypto.randomUUID(),'professional',id,industry+'-'+tier,Date.now())]);
+   }else await applicationInsert.run();
   }catch{return spc2Error('Application could not be saved. Please retry.',503)}
   return spc2Json({ok:true,requestId:id,accessKey:access,packageKey:industry+'-'+tier,
    checkoutUrl:null,
@@ -322,6 +325,11 @@ async function spc2MembershipApi(request,env,url){
   if(!/^[0-9a-f-]{36}$/.test(id)||!/^[a-f0-9]{64}$/.test(key))return spc2Error('Member access required',401);
   const applicant=await env.DB.prepare('SELECT industry,tier,status,payment_status,access_hash FROM spc2_applications WHERE id=?').bind(id).first();
   if(!applicant||await spc2Hash(key)!==applicant.access_hash)return spc2Error('Membership not found',404);
+  if(env.SPC2_BILLING_LIFECYCLE==='1'){
+   const membership=await env.DB.prepare('SELECT s.status,s.paid_through_at FROM spc2_billing_bindings b JOIN dot_member_subscriptions s ON s.id=b.membership_id WHERE b.application_id=?').bind(id).first();
+   const active=!!membership&&['active','canceled','past_due'].includes(membership.status)&&Number(membership.paid_through_at)>Date.now()&&applicant.payment_status==='confirmed';
+   return spc2Json({industry:applicant.industry,tier:applicant.tier,status:membership?.status||'pending',paymentStatus:applicant.payment_status,active,paidThroughAt:membership?.paid_through_at??null},200);
+  }
   return spc2Json({industry:applicant.industry,tier:applicant.tier,status:applicant.status,paymentStatus:applicant.payment_status,active:applicant.status==='active'&&applicant.payment_status==='confirmed'},200);
  }
  if(request.method!=='POST')return spc2Error('POST required',405);
@@ -403,7 +411,7 @@ async function spc2PublicDirectoryApi(request,env,url){
  if(url.pathname!=='/api/profiles')return null;
  if(request.method!=='GET')return spc2Error('GET required',405);
  try{
-  const result=await env.DB.prepare("SELECT id,business,city,industry,services_json,coverage_mode,coverage_json,created_at FROM spc2_applications WHERE status='active' AND payment_status='confirmed' ORDER BY created_at DESC LIMIT 100").all();
+  const result=env.SPC2_BILLING_LIFECYCLE==='1'?await env.DB.prepare("SELECT a.id,a.business,a.city,a.industry,a.services_json,a.coverage_mode,a.coverage_json,a.created_at FROM spc2_applications a JOIN spc2_billing_bindings b ON b.application_id=a.id JOIN dot_member_subscriptions s ON s.id=b.membership_id WHERE a.status='active' AND a.payment_status='confirmed' AND s.status IN ('active','canceled','past_due') AND s.paid_through_at>? ORDER BY a.created_at DESC LIMIT 100").bind(Date.now()).all():await env.DB.prepare("SELECT id,business,city,industry,services_json,coverage_mode,coverage_json,created_at FROM spc2_applications WHERE status='active' AND payment_status='confirmed' ORDER BY created_at DESC LIMIT 100").all();
   const profiles=(result.results||[]).map(row=>{
    const services=JSON.parse(row.services_json||'[]'),coverage=JSON.parse(row.coverage_json||'{}');
    const area=row.coverage_mode==='radius'?(coverage.radius+'-mile radius from ZIP '+coverage.zip):(coverage.locations||[]).join(', ');

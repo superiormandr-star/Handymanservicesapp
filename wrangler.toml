@@ -4,12 +4,13 @@ keep_vars = true
 compatibility_date = "2026-11-19"
 
 [vars]
+DOT_DAILY_OPERATIONS_ENABLED = "1"
 MANAGER_OUTLOOK_CLIENT_ID = "971e0a01-b92e-4d6b-9625-688eab67e832"
 
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/opportunity", "/opportunity/", "/opportunity.html", "/opportunity/manager", "/opportunity/manager/"]
+run_worker_first = ["/api/*", "/opportunity", "/opportunity/", "/opportunity.html", "/opportunity/manager", "/opportunity/manager/", "/owner-daily-operations", "/owner-daily-operations/", "/owner-daily-operations.html"]
 
 [[d1_databases]]
 binding = "DB"
@@ -23,3 +24,6 @@ environment = "production"
 
 [ai]
 binding = "AI"
+
+[triggers]
+crons = ["15 * * * *"]

@@ -73,6 +73,8 @@ async function routeCore(request,env,url,suffix){
       if(!uuid.test(d.jobId||'')||!terms||!positive(d.projectValueCents,terms.cap)||!title||!city||!scope||
           !codeformat.test(d.licenseScope||'')||d.privacyReviewed!==true||[title,city,scope].some(v=>noContactPattern.test(v)))
         return fail('Review scope, licensing, value, and contact privacy before routing.');
+      if(env.DOT_JOB_SCREENING==='1'&&!(await db.prepare("SELECT 1 AS verified FROM dot_job_screening WHERE job_id=? AND state='published'").bind(d.jobId).first()))
+        return fail('This job must pass ProConnect screening before board routing.',409);
       const source=await db.prepare("SELECT customer_private FROM spc2_jobs WHERE id=? AND industry='construction' AND status='open'").bind(d.jobId).first();
       if(!source)return fail('No open Construction job eligible for new routing.',409);
       const privateFields=JSON.parse(source.customer_private);

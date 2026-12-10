@@ -1,3 +1,4 @@
+import { dotJobScreeningApi, prepareScreeningIntake, screeningStatement, runScreening } from './dot-job-screening.mjs';
 import { dotMembershipCenterApi } from './dot-membership-center.mjs';
 import { opportunityApi, sessionAuthorized } from './opportunity.mjs';
 import { managerApi } from './manager-api.mjs';
@@ -60,7 +61,7 @@ async function dotVerifiedCustomerMembership(env,{accountId,now}){
  const at=Math.floor(now.getTime()/1000);
  return !!await env.DB.prepare("SELECT 1 AS active FROM dot_customer_entitlements WHERE customer_id=? AND status='active' AND period_start<=? AND period_end>? LIMIT 1").bind(accountId,at,at).first();
 }
-async function spc2JobApi(request,env,url){
+async function spc2JobApi(request,env,url,ctx){
  const route=url.pathname;
  if(route==='/api/jobs'&&request.method==='POST'){
   if(Number(request.headers.get('content-length')||0)>1250000)return spc2Error('Job submission is too large',413);
@@ -70,14 +71,20 @@ async function spc2JobApi(request,env,url){
   const industry=str('industry',20),title=str('title',100),description=str('description',2200),city=str('city',100),category=str('category',70),name=str('name',100),email=str('email',180),phone=str('phone',40),address=str('address',180),bidLimit=Number(data.bidLimit);
   if(!['construction','automotive'].includes(industry)||title.length<5||description.length<20||city.length<2||name.length<2||(!email&&!phone)||!Number.isInteger(bidLimit)||bidLimit<1||bidLimit>3||data.consent!==true||data.rulesAccepted!==true)return spc2Error('Complete the required job details, contact information and agreements');
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return spc2Error('Invalid email');
-  let customerGate;
-  if(env.DOT_CUSTOMER_WORKFLOWS==='1'){
+  let customerGate, screening=false;
+  if(env.DOT_JOB_SCREENING==='1'){
+   try{customerGate=await prepareScreeningIntake({request,env,data,fields:{industry,title,description,category,city,name,email,phone,address}});}
+   catch{return spc2Error('Job review is unavailable. Nothing was posted.',503)}
+   if(customerGate.response)return customerGate.response;
+   screening=true;
+  }else if(env.DOT_CUSTOMER_WORKFLOWS==='1'){
    customerGate=await authorizeDotCustomerPosting({request,env,data,fields:{industry,title,description,category,city,name,email,phone,address},
     resolveMembership:context=>dotVerifiedCustomerMembership(env,context)});
    if(customerGate.response)return customerGate.response;
   }
   const attachments=Array.isArray(data.attachments)?data.attachments:[];
   if(attachments.length>3)return spc2Error('Maximum three attachments');
+  if(screening&&attachments.some(a=>/\.(?:jpe?g|png)$/i.test(String(a?.name||'')))&&data.screeningPhotoConsent!=='on'&&data.screeningPhotoConsent!==true)return spc2Error('Confirm permission for private AI photo screening or remove the photos.',422);
   const validated=[];
   for(const a of attachments){
    const filename=String(a.name||'').replace(/[^\w.() -]/g,'_').slice(0,90);
@@ -91,12 +98,16 @@ async function spc2JobApi(request,env,url){
   }
   const jobId=crypto.randomUUID(),customerKey=Array.from(crypto.getRandomValues(new Uint8Array(32))).map(x=>x.toString(16).padStart(2,'0')).join(''),keyHash=await spc2Hash(customerKey),now=new Date().toISOString();
   const privateDetails=JSON.stringify({name,email,phone,address});
-  const statements=[env.DB.prepare('INSERT INTO spc2_jobs(id,industry,title,description,category,city,customer_private,customer_key_hash,bid_limit,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(jobId,industry,title,description,category,city,privateDetails,keyHash,bidLimit,'open',now,now),...validated.map(a=>env.DB.prepare('INSERT INTO spc2_job_attachments(id,job_id,file_name,content_type,bytes_base64,created_at) VALUES(?,?,?,?,?,?)').bind(a.id,jobId,a.filename,a.mime,a.bytes,now))];
+  const statements=[env.DB.prepare('INSERT INTO spc2_jobs(id,industry,title,description,category,city,customer_private,customer_key_hash,bid_limit,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(jobId,industry,title,description,category,city,privateDetails,keyHash,bidLimit,screening?'pending_screening':'open',now,now),...validated.map(a=>env.DB.prepare('INSERT INTO spc2_job_attachments(id,job_id,file_name,content_type,bytes_base64,created_at) VALUES(?,?,?,?,?,?)').bind(a.id,jobId,a.filename,a.mime,a.bytes,now))];
   try{
    if(customerGate)statements.push(await prepareDotCustomerJobLink({env,account:customerGate.account,jobId,customerKey,now}));
+   if(screening)statements.push(screeningStatement(env,customerGate,jobId,now));
    await env.DB.batch(statements);
   }catch{return spc2Error('Unable to save job. Please retry.',503)}
-  return spc2Json({jobId,customerKey},201);
+  if(screening&&ctx?.waitUntil&&env.DOT_SCREENING_AI_ENABLED==='1'){
+   ctx.waitUntil(runScreening(env,jobId).catch(()=>{}));
+  }
+  return spc2Json({jobId,customerKey,...(screening?{status:'pending_screening'}:{})},201);
  }
  const m=route.match(/^\/api\/jobs\/([0-9a-f-]{36})(?:\/(close|fourth))?$/);
  const f=route.match(/^\/api\/jobs\/([0-9a-f-]{36})\/attachments\/([0-9a-f-]{36})$/);
@@ -117,6 +128,7 @@ async function spc2JobApi(request,env,url){
     (await env.DB.prepare('SELECT COUNT(*) AS n FROM dot_contractor_estimates WHERE job_id=?').bind(id).first())?.n||0:0;
    return spc2Json({id:job.id,title:job.title,city:job.city,industry:job.industry,status:job.status,bidLimit:job.bid_limit,fourthApproved:false,receivedEstimates:count,remainingSlots:Math.max(0,job.bid_limit-count),bids:[],messages:[],selectedProfessional:null,attachments:(attachments.results||[]).map(a=>({id:a.id,name:a.file_name,url:'/api/jobs/'+id+'/attachments/'+a.id+'?key='+encodeURIComponent(key)}))});
   }
+  if(m&&m[2]==='close'&&request.method==='POST'&&job.status==='pending_screening')return spc2Error('This job has not been published. Contact the owner to withdraw the private submission.',409);
   if(m&&m[2]==='close'&&request.method==='POST'){await env.DB.prepare("UPDATE spc2_jobs SET status='closed',updated_at=? WHERE id=? AND status='open'").bind(new Date().toISOString(),id).run();return spc2Json({ok:true})}
   return spc2Error('This action is not available yet',503);
  }
@@ -337,9 +349,16 @@ async function spc2PublicDirectoryApi(request,env,url){
 // Fail closed until the existing Node.js routes have been ported and tested.
 // Never return fake success for job submissions, payments or membership activation.
 export default {
-  async fetch(request, env) {
+  async fetch(request, env,ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/api/admin/business-manager') return managerBridge(request,env,url);
+    if(env.DOT_JOB_SCREENING==='1'&&request.method==='GET'&&['/manager-workspace','/manager-workspace.html','/opportunity/manager','/opportunity/manager/'].includes(url.pathname)){
+      const response=await env.ASSETS.fetch(new Request(new URL('/manager-workspace',url),request));
+      if(response.ok&&response.headers.get('content-type')?.includes('text/html'))return new HTMLRewriter().on('body',{element(el){
+        el.append('<p style="margin:1rem"><a href="/proconnect-admin-operations.html">ProConnect jobs, memberships and operations</a></p>',{html:true});
+      }}).transform(response);
+      return response;
+    }
     if (url.pathname.startsWith('/api/manager/')) return managerApi(request,env);
     if (['/opportunity/manager','/opportunity/manager/'].includes(url.pathname) && ['GET','HEAD'].includes(request.method)) {
       return env.ASSETS.fetch(new Request(new URL('/manager-workspace',url),request));
@@ -348,17 +367,19 @@ export default {
       const response=await env.ASSETS.fetch(request);
       if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return response;
       return new HTMLRewriter().on('body',{element(body) {
-        body.append('<script src="/business-manager.js" data-cookie="1" defer></script>',{html:true});
+        body.append('<script src="/business-manager.js" data-cookie="1" defer></script>'+(env.DOT_JOB_SCREENING==='1'?'<p style="margin:1rem"><a href="/proconnect-admin-operations.html">ProConnect jobs, memberships and operations</a></p>':''),{html:true});
       }}).transform(response);
     }
     { const result=await dotMembershipCenterApi(request,env,url); if(result)return result; }
+    { const result=await dotJobScreeningApi(request,env,url,ctx); if(result)return result; }
     { const result = await opportunityApi(request,env); if(result)return result; }
-    if(env.DOT_CUSTOMER_WORKFLOWS==='1'){ const result=await dotCustomerApi(request,env,url); if(result)return result; }
+    if(env.DOT_CUSTOMER_WORKFLOWS==='1'||env.DOT_JOB_SCREENING==='1'){ const result=await dotCustomerApi(request,env,url); if(result)return result; }
     { const result=await dotContractorApi(request,env,url); if(result)return result; }
     if(env.DOT_PER_PROJECT_WORKFLOWS==='1'){ const result=await dotPerProjectApi(request,env,{customerIdentity:lookupDotCustomer,ownerAuthorized:sessionAuthorized}); if(result)return result; }
     if(env.DOT_BUSINESS_MANAGEMENT_WORKFLOWS==='1'){ const result=await dotBusinessManagementApi(request,env); if(result)return result; }
     const ownerWorkspaces={
       '/contractor-review':'DOT_CONTRACTOR_APPROVED_TERMS',
+      '/proconnect-admin-operations':'DOT_JOB_SCREENING',
       '/business-management-owner':'DOT_BUSINESS_MANAGEMENT_WORKFLOWS',
       '/dot-per-project-owner':'DOT_PER_PROJECT_WORKFLOWS'
     };
@@ -367,7 +388,10 @@ export default {
       if(!['GET','HEAD'].includes(request.method))return spc2Error('Method not allowed.',405);
       if(env[gatedOwner]!=='1')return spc2Error('Not found.',404);
       const gate=new Request(request.url,{headers:request.headers});
-      if(!await sessionAuthorized(gate,env))return new Response('Sign in to the ProConnect owner workspace at /opportunity.',{status:401,headers:{'cache-control':'private, no-store','content-type':'text/plain; charset=utf-8'}});
+      if(!await sessionAuthorized(gate,env)){
+        if(url.pathname.startsWith('/proconnect-admin-operations'))return new Response(null,{status:303,headers:{'location':'/opportunity','cache-control':'private, no-store'}});
+        return new Response('Sign in to the ProConnect owner workspace at /opportunity.',{status:401,headers:{'cache-control':'private, no-store','content-type':'text/plain; charset=utf-8'}});
+      }
       const response=await env.ASSETS.fetch(request);
       const headers=new Headers(response.headers);
       headers.set('cache-control','private, no-store');
@@ -396,7 +420,8 @@ export default {
       const homepage=assetPath===''||assetPath==='/index';
       const memberMount=memberEntry?(homepage?['#customer-account-panel','customer']:memberPanel):null;
       const scripts=[];
-      if(homepage&&env.DOT_CUSTOMER_WORKFLOWS==='1')scripts.push('<script src="/dot-customer-form.js" defer></script>');
+      if(homepage&&(env.DOT_CUSTOMER_WORKFLOWS==='1'||env.DOT_JOB_SCREENING==='1'))scripts.push('<script src="/dot-customer-form.js" defer></script>');
+      if(homepage&&env.DOT_JOB_SCREENING==='1')scripts.push('<script src="/dot-job-screening-customer.js" defer></script>');
       if(homepage&&env.DOT_CONTRACTOR_APPROVED_TERMS==='1')scripts.push('<p class="customer-note"><a href="/contractor-workspace.html">Construction Site B · Licensed Contractor Services</a></p><script src="/dot-contractor-customer.js" defer></script>');
       if(homepage&&env.DOT_BUSINESS_MANAGEMENT_WORKFLOWS==='1')scripts.push('<p class="customer-note"><a href="/business-management.html">Standalone Business Management Package</a></p>');
       if(assetPath==='/bid-intelligence'&&env.DOT_PER_PROJECT_WORKFLOWS==='1')scripts.push('<p class="bid-wrap"><a href="/dot-per-project.html">Calculate and request a Per Project Bid Desk package</a></p>');
@@ -422,7 +447,7 @@ export default {
         return response;
       }
     }
-    if (url.pathname.startsWith('/api/jobs')) { const result = await spc2JobApi(request,env,url); if(result)return result; }
+    if (url.pathname.startsWith('/api/jobs')) { const result = await spc2JobApi(request,env,url,ctx); if(result)return result; }
     { const result = await spc2MembershipApi(request,env,url); if(result)return result; }
     { const result = await spc2PublicDirectoryApi(request,env,url); if(result)return result; }
     if (url.pathname === '/api/health') {

@@ -9,7 +9,7 @@ MANAGER_OUTLOOK_CLIENT_ID = "971e0a01-b92e-4d6b-9625-688eab67e832"
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/", "/index.html", "/membership-credits", "/membership-credits.html", "/pro", "/pro.html", "/contractor-workspace", "/contractor-workspace.html", "/business-management", "/business-management.html", "/contractor-review*", "/business-management-owner*", "/dot-per-project-owner*", "/bid-intelligence", "/bid-intelligence.html", "/opportunity", "/opportunity/", "/opportunity.html", "/opportunity/manager", "/opportunity/manager/"]
+run_worker_first = ["/api/*", "/", "/index.html", "/manager-workspace", "/manager-workspace.html", "/proconnect-admin-operations", "/proconnect-admin-operations.html", "/membership-credits", "/membership-credits.html", "/pro", "/pro.html", "/contractor-workspace", "/contractor-workspace.html", "/business-management", "/business-management.html", "/contractor-review*", "/business-management-owner*", "/dot-per-project-owner*", "/bid-intelligence", "/bid-intelligence.html", "/opportunity", "/opportunity/", "/opportunity.html", "/opportunity/manager", "/opportunity/manager/"]
 
 [[d1_databases]]
 binding = "DB"

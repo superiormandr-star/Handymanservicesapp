@@ -9,14 +9,15 @@ const ownerToken='test-owner-token-only'.repeat(3), ownerSession='2a'.repeat(32)
 const digest=async s=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))).toString('hex');
 async function setup(t,flags={}){
   const conn=new DatabaseSync(':memory:'); t.after(()=>conn.close());
-  for(const file of ['schema','owner-session-schema','dot-customer','dot-customer-entitlements','dot-contractor','dot-business-management-schema','dot-per-project-schema'])
+  for(const file of ['schema','owner-session-schema','dot-customer','dot-customer-entitlements','dot-contractor','dot-business-management-schema','dot-per-project-schema','dot-job-screening','dot-operational-policy','dot-estimate-feedback'])
     conn.exec(readFileSync(new URL('../cloudflare/'+file+'.sql',import.meta.url),'utf8'));
   conn.exec('CREATE TABLE IF NOT EXISTS spc2_job_attachments(id TEXT PRIMARY KEY,job_id TEXT NOT NULL,file_name TEXT,content_type TEXT,bytes_base64 TEXT,created_at TEXT)');
   conn.prepare('INSERT INTO spc2_owner_sessions(session_hash,owner_generation,expires_at) VALUES(?,?,?)')
     .run(await digest(ownerSession),await digest('spc2-session-generation:'+ownerToken),now+7200);
   const DB={
-    prepare(sql){return{bind(...params){const stmt=conn.prepare(sql);return{
-      first:async()=>stmt.get(...params),all:async()=>({results:stmt.all(...params)}),run:async()=>({meta:stmt.run(...params)})};}};},
+    prepare(sql){const stmt=conn.prepare(sql);const bind=(...params)=>({
+      first:async()=>stmt.get(...params),all:async()=>({results:stmt.all(...params)}),run:async()=>({success:true,meta:stmt.run(...params)})});
+      return {...bind(),bind};},
     async batch(stmts){conn.exec('BEGIN');try{const res=[];for(const stmt of stmts)res.push(await stmt.run());conn.exec('COMMIT');return res;}
       catch(e){conn.exec('ROLLBACK');throw e;}}
   };
@@ -48,7 +49,7 @@ async function setup(t,flags={}){
   async function route(job,tier='contractor-contractor1',{status=201,projectValueCents=1000000,custom={}}={}){
     return act(root+'/owner/route',{data:{jobId:job.id,tier,projectValueCents,licenseScope:'B',title:'Concrete replacement',city:'Fontana',scope:'Replace exterior concrete in marked area.',privacyReviewed:true,...custom},headers:owner,status});
   }
-  return {act,owner,conn,registerAndLicense,enroll,seedJob,route};
+  return {act,owner,conn,registerAndLicense,enroll,seedJob,route,env};
 }
 
 const offer={scope:'Remove and replace exterior concrete.',materials:'Concrete and dowels',signedBy:'Test Contractor',signatureConsent:true,totalCents:800000};
@@ -222,4 +223,91 @@ test('each Site B level stops at its own confirmed number of accepted signed est
  }
  const {allowances}=await s.act(root+'/account',{headers:p.headers});
  assert.deepEqual(allowances.map(({used,remaining})=>[used,remaining]),[[7,0],[6,0],[12,0]]);
+});
+
+test('screening-backed policy and explicit customer fourth estimate are enforced on the real Worker',async t=>{
+ const s=await setup(t,{DOT_MANAGER_DUTIES:'1',DOT_JOB_SCREENING:'1',DOT_CONTRACTOR_APPROVED_TERMS:'1',DOT_ESTIMATE_FEEDBACK:'1'});
+ const activeRule='spc2-2026-12-10';
+ const a=await s.act('/api/customer/account',{status:201,data:{name:'Fixture Customer'}});
+ const h={'x-customer-account':a.key};
+ const intake={industry:'construction',title:'Sidewalk work',description:'Replace several damaged panels along the paved walkway.',city:'Fontana',name:'Fixture customer',phone:'909-555-0100',bidLimit:3,rulesAccepted:true,consent:true,jobComplexity:'non-basic',materialsSource:'professional',laborCents:900000,measurements:'Four sections, three feet wide.'};
+ await s.act('/api/jobs',{headers:h,data:{...intake,rulesVersion:'old'},status:422});
+ assert.equal(s.conn.prepare('SELECT COUNT(*) n FROM spc2_jobs').get().n,0);
+ const pending=await s.act('/api/jobs',{headers:h,data:{...intake,rulesVersion:activeRule},status:201});
+ assert.equal(pending.status,'pending_screening');
+ assert.equal(s.conn.prepare("SELECT policy_version FROM dot_operational_acceptance WHERE record_id=? AND kind='job'").get(pending.jobId).policy_version,activeRule);
+ await s.route({id:pending.jobId},'contractor-contractor1',{status:409});
+ // Qualified synthetic fixtures are controlled from SQLite, never browser-supplied status or money.
+ const account=s.conn.prepare('SELECT id FROM spc2_customer_accounts').get().id;
+ s.conn.prepare('INSERT INTO dot_customer_entitlements VALUES(?,?,?,?,?)').run('verified-test',account,now-60,now+3600,'active');
+ const checked={decision:'paid',projectCents:1000000,laborCents:900000,complexity:'complex',materialsSource:'professional'};
+ s.conn.prepare("UPDATE dot_job_screening SET state='reviewed',version=version+1,assessment_json=?,last_actor='manager',last_action='assess' WHERE job_id=?").run(JSON.stringify(checked),pending.jobId);
+ await s.act('/api/proconnect-admin/jobs/'+pending.jobId+'/publish',{headers:s.owner,data:{version:2}});
+ const job={id:pending.jobId,headers:{'x-customer-key':pending.customerKey}};
+ await s.route(job,'contractor-contractor1',{projectValueCents:999999,status:409});
+ await s.route(job);
+ const bidders=await Promise.all(Array.from({length:5},(_,i)=>s.registerAndLicense('Fixture Contractor '+i)));
+ for(const b of bidders)s.enroll(b.id,'contractor-contractor1');
+ const path=root+'/board/contractor-contractor1/'+job.id+'/estimates', extraPath='/api/jobs/'+job.id+'/fourth';
+ const signed={...offer,rulesAccepted:true,rulesVersion:activeRule};
+ await s.act(path,{headers:bidders[0].headers,data:offer,status:422});
+ await s.act(extraPath,{headers:job.headers,data:{approveFourth:true},status:409});
+ const received=[];
+ for(let i=0;i<3;i++)received.push(await s.act(path,{headers:bidders[i].headers,data:signed,status:201}));
+ assert.equal(s.conn.prepare("SELECT COUNT(*) n FROM dot_operational_acceptance WHERE kind='estimate' AND policy_version=?").get(activeRule).n,3);
+ await s.act(path,{headers:bidders[3].headers,data:signed,status:409});
+ await s.act(extraPath,{headers:job.headers,data:{approveFourth:false},status:400});
+ await s.act(extraPath,{headers:job.headers,data:{approveFourth:true}});
+ await s.act(extraPath,{headers:job.headers,data:{approveFourth:true},status:409});
+ assert.equal((await s.act('/api/jobs/'+job.id,{headers:job.headers})).remainingSlots,1);
+ await s.act(path,{headers:bidders[3].headers,data:signed,status:201});
+ await s.act(path,{headers:bidders[4].headers,data:signed,status:409});
+ await s.act(root+'/customer/'+job.id+'/select',{headers:job.headers,data:{estimateId:received[0].estimateId}});
+ assert.equal((await s.act('/api/jobs/'+job.id,{headers:job.headers})).status,'selected');
+});
+
+test('operational routing distinguishes Site A, exact Contractor ceilings, Automotive and unresolved work',async()=>{
+ const {recommendDotJobRoute,allowedDotSiteBRouting}=await import('../cloudflare/dot-operational-policy.mjs');
+ const basic={decision:'free',laborCents:20000,projectCents:20000,complexity:'basic',materialsSource:'customer'};
+ assert.equal(recommendDotJobRoute({industry:'construction',assessment:basic}).division,'site-a');
+ assert.equal(recommendDotJobRoute({industry:'automotive',assessment:basic}).division,'automotive');
+ assert.equal(recommendDotJobRoute({industry:'construction',assessment:{...basic,laborCents:20001}}).division,'hold');
+ const c={decision:'paid',laborCents:4000000,projectCents:4000001,complexity:'complex',materialsSource:'professional'};
+ assert.equal(recommendDotJobRoute({industry:'construction',assessment:c}).boardKey,'contractor-contractor2');
+ assert.equal(allowedDotSiteBRouting({assessment:c,requestedTier:'contractor-contractor1',boardValueCents:3999999}),false);
+ assert.equal(allowedDotSiteBRouting({assessment:c,requestedTier:'contractor-contractor2',boardValueCents:4000001}),true);
+ assert.equal(recommendDotJobRoute({industry:'construction',assessment:{...c,projectCents:50000001}}).division,'hold');
+ assert.equal(recommendDotJobRoute({industry:'bids',assessment:c}).division,'hold');
+});
+
+test('Manager reads daily reports; only owner can capture or check outreach, and checks cannot authorize a send',async t=>{
+ const s=await setup(t,{DOT_JOB_SCREENING:'1',DOT_DAILY_OPERATIONS_ENABLED:'1',DOT_MANAGER_ADMIN_SECRET:'7c'.repeat(32)});
+ s.conn.exec(readFileSync(new URL('../cloudflare/dot-daily-operations-schema.sql',import.meta.url),'utf8'));
+ let outbound=0;
+ s.env.SPC2_MASTER_OUTREACH={fetch:async req=>{
+  outbound++;
+  assert.equal(new URL(req.url).pathname,'/internal/v1/recruitment/check');
+  const data=await req.json();
+  return Response.json({protocol:data.protocol,requestId:data.requestId,mode:'check',checkedHistory:true,checkedSuppression:true,checkedIdentity:true,checkedCampaign:true,outcome:'duplicate'});
+ }};
+ await s.act('/api/proconnect-admin/daily',{status:401});
+ const wait=[];
+ await worker.scheduled({scheduledTime:Date.now()},s.env,{waitUntil(p){wait.push(p);}});
+ await Promise.all(wait);
+ const report=(await s.act('/api/proconnect-admin/daily',{headers:s.owner})).reports;
+ assert.equal(report.length,1);
+ assert.equal((await s.act('/api/proconnect-admin/daily',{headers:s.owner,data:{}})).created,false);
+ const base='https://proconnect-admin.internal/api/proconnect-admin/';
+ const auth={'authorization':'Bearer '+s.env.DOT_MANAGER_ADMIN_SECRET,'content-type':'application/json'};
+ const r=await worker.fetch(new Request(base+'daily',{headers:auth}),s.env);
+ assert.equal(r.status,200);
+ assert.equal((await worker.fetch(new Request(base+'daily',{method:'POST',headers:auth,body:'{}'}),s.env)).status,404);
+ const input={source:'recruitment-prospect',sourceId:'REC-TEST-001',campaignId:'REC-TEST',channel:'sms',recipient:'909-555-0100',requestId:'fixture-id'};
+ const denied=await worker.fetch(new Request(base+'outreach/check',{method:'POST',headers:auth,body:JSON.stringify(input)}),s.env);
+ assert.equal(denied.status,404);
+ assert.equal(outbound,0);
+ assert.deepEqual(await s.act('/api/proconnect-admin/outreach/check',{headers:s.owner,data:input}),{outcome:'duplicate',verified:true,sendAuthorized:false});
+ assert.equal(outbound,1);
+ await s.act('/api/proconnect-admin/outreach/check',{headers:s.owner,data:{...input,mode:'reserve'},status:400});
+ assert.equal(outbound,1);
 });

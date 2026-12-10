@@ -245,6 +245,7 @@
       panel.append(files);
     }
     panel.append(assessmentContent(job));
+    renderRouting(panel,job);
     renderActions(panel,job);
     panel.append(text('h3','Review history'));
     if(!list(audit).length)panel.append(text('p','No actions recorded.'));
@@ -321,6 +322,14 @@
   }
   by('reload-all').addEventListener('click',load);
 
+  function renderRouting(panel,job){
+    const r=job.assessment?.routing;
+    if(!r||typeof r.division!=='string')return;
+    const labelText={'hold':'Hold','site-a':'Construction Site A review','site-b':'Construction Site B review','automotive':'Automotive review'};
+    const route={'contractor-contractor1':'Contractor 1','contractor-contractor2':'Contractor 2','contractor-contractor3':'Contractor 3'};
+    panel.append(text('h3','Routing recommendation'),text('p',(labelText[r.division]||'Owner review')+(route[r.boardKey]?' · '+route[r.boardKey]:'')));
+    if(r.rationale)panel.append(text('p',r.rationale));
+  }
   function renderActions(panel,job){
     const status=job.state??job.status;
     const allowed=list(job.allowedActions??job.actions).filter(a=>typeof a==='string');

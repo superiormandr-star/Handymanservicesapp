@@ -1,3 +1,4 @@
+import {allowedDotSiteBRouting,DOT_POLICY_VERSION,dotPolicyAcceptance} from './dot-operational-policy.mjs';
 import { sessionAuthorized } from './opportunity.mjs';
 import { hasDotPrivateContact } from './dot-customer.mjs';
 import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as DOT_CONTRACTOR_TERMS } from '../public/dot-contractor-estimate.mjs';
@@ -75,6 +76,11 @@ async function routeCore(request,env,url,suffix){
         return fail('Review scope, licensing, value, and contact privacy before routing.');
       if(env.DOT_JOB_SCREENING==='1'&&!(await db.prepare("SELECT 1 AS verified FROM dot_job_screening WHERE job_id=? AND state='published'").bind(d.jobId).first()))
         return fail('This job must pass ProConnect screening before board routing.',409);
+      if(env.DOT_MANAGER_DUTIES==='1'){
+        const assessed=await db.prepare("SELECT assessment_json FROM dot_job_screening WHERE job_id=? AND state='published'").bind(d.jobId).first();
+        if(!assessed||!allowedDotSiteBRouting({assessment:JSON.parse(assessed.assessment_json),requestedTier:d.tier,boardValueCents:d.projectValueCents}))
+          return fail('The requested board or value conflicts with the screened route. Review the classification first.',409);
+      }
       const source=await db.prepare("SELECT customer_private FROM spc2_jobs WHERE id=? AND industry='construction' AND status='open'").bind(d.jobId).first();
       if(!source)return fail('No open Construction job eligible for new routing.',409);
       const privateFields=JSON.parse(source.customer_private);
@@ -181,7 +187,7 @@ async function routeCore(request,env,url,suffix){
   const common = "FROM dot_contractor_board_jobs b JOIN spc2_jobs j ON j.id=b.job_id WHERE b.tier=? AND j.status='open' "+
     "AND b.value_cents<=? AND b.license_scope IN (SELECT value FROM json_each(?)) "+
     "AND NOT EXISTS(SELECT 1 FROM dot_contractor_selections s WHERE s.job_id=b.job_id) "+
-    "AND (SELECT count(*) FROM dot_contractor_estimates q WHERE q.job_id=b.job_id)<j.bid_limit ";
+    "AND (SELECT count(*) FROM dot_contractor_estimates q WHERE q.job_id=b.job_id)<j.bid_limit"+(env.DOT_MANAGER_DUTIES==='1'?" + EXISTS(SELECT 1 FROM dot_site_b_fourth_estimates f WHERE f.job_id=b.job_id) ":" ");
   if(!id&&method==='GET'){
     const data=await all(db.prepare('SELECT b.job_id,b.public_title,b.public_city,b.public_scope,b.license_scope,b.value_cents '+common+'ORDER BY b.routed_at DESC LIMIT 100')
       .bind(tier,terms.cap,profile.license_scopes));
@@ -189,6 +195,7 @@ async function routeCore(request,env,url,suffix){
   }
   if(!id||method!=='POST'||!uuid.test(id))return fail('Method not allowed.',405);
   const d=await payload(request);
+  if(env.DOT_MANAGER_DUTIES==='1'&&(d.rulesAccepted!==true||d.rulesVersion!==DOT_POLICY_VERSION))return fail('Accept the current Rules & Regulations before submitting an estimate.',422);
   const scope=text(d.scope,10,2000),materials=text(d.materials,2,1500),signedBy=text(d.signedBy,2,100),items=d.lineItems??[];
   if(!scope||!materials||!signedBy||d.signatureConsent!==true||!positive(d.totalCents,terms.cap)||!Array.isArray(items)||
      (!terms.itemized&&items.length!==0)||(terms.itemized&&(!items.length||items.length>25||
@@ -209,7 +216,7 @@ async function routeCore(request,env,url,suffix){
     }
   }
   const estimate=crypto.randomUUID();
-  const r=await db.prepare(
+  const statement=db.prepare(
     'INSERT INTO dot_contractor_estimates(id,job_id,contractor_id,entitlement_id,total_cents,scope,materials,signed_by,line_items,business_name,created_at,worksheet_json,schedule) '+
     'SELECT ?,b.job_id,?,?,?,?,?,?,?,?,?,?,? '+common+"AND b.job_id=? "+
     "AND EXISTS(SELECT 1 FROM dot_contractor_entitlements e JOIN dot_contractor_profiles p ON p.id=e.contractor_id WHERE e.id=? AND e.contractor_id=? AND e.tier=? AND "+activeSql+
@@ -217,7 +224,8 @@ async function routeCore(request,env,url,suffix){
     "AND (SELECT count(*) FROM dot_contractor_estimates q WHERE q.entitlement_id=?)<? "+
     "ON CONFLICT(job_id,contractor_id) DO NOTHING"
   ).bind(estimate,profile.id,ent.id,d.totalCents,scope,materials,signedBy,JSON.stringify(items.map(i=>({label:i.label.trim(),cents:i.cents}))),profile.business,now,JSON.stringify(worksheet),schedule,
-    tier,terms.cap,profile.license_scopes,id,ent.id,profile.id,tier,now,now,now,ent.id,terms.limit).run();
+    tier,terms.cap,profile.license_scopes,id,ent.id,profile.id,tier,now,now,now,ent.id,terms.limit);
+  const r=env.DOT_MANAGER_DUTIES==='1'?(await db.batch([statement,dotPolicyAcceptance(db,{kind:'estimate',id:estimate,at:new Date().toISOString()})]))[0]:await statement.run();
   return changed(r)?json({estimateId:estimate},201):fail('Job unavailable, response limit reached, or estimate allowance exhausted.',409);
 }
 export async function dotContractorApi(request,env,url=new URL(request.url)){

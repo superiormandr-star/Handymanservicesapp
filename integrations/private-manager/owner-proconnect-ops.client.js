@@ -9,7 +9,7 @@
  link.href='https://superior-proconnect-2.superiormandr.workers.dev/proconnect-admin-operations.html';link.target='_blank';link.rel='noopener noreferrer';
  const status=add('p','',pane);status.setAttribute('role','status');
  const refresh=add('button','Refresh ProConnect',pane);refresh.type='button';
- const overview=add('div','',pane), jobs=add('div','',pane);
+ const overview=add('div','',pane), jobs=add('div','',pane), daily=add('div','',pane);
  let version=0, aborted=false;
  const words={pending:'Pending',reviewed:'Screened',needs_info:'More information needed',screening_failed:'Screening unavailable',
   membership_required:'Verified membership required',published:'Published',rejected:'Rejected'};
@@ -21,13 +21,13 @@
   return out;
  }
  document.addEventListener('superior-owner-signout',()=>{
-  aborted=true;version++;overview.replaceChildren();jobs.replaceChildren();status.textContent='';pane.open=false;
+  aborted=true;version++;overview.replaceChildren();jobs.replaceChildren();daily.replaceChildren();status.textContent='';pane.open=false;
  });
- window.addEventListener('pagehide',()=>{version++;overview.replaceChildren();jobs.replaceChildren();});
+ window.addEventListener('pagehide',()=>{version++;overview.replaceChildren();jobs.replaceChildren();daily.replaceChildren();});
  async function load(){
   if(aborted||!pane.open)return;
   const attempt=++version;refresh.disabled=true;status.textContent='Checking ProConnect…';
-  overview.replaceChildren();jobs.replaceChildren();
+  overview.replaceChildren();jobs.replaceChildren();daily.replaceChildren();
   try{
    const [{report},{jobs:rows}]=await Promise.all([ask('proconnect-admin-overview'),ask('proconnect-admin-queue')]);
    if(attempt!==version||aborted||!pane.open)return;
@@ -55,9 +55,22 @@
     });
    }
    status.textContent='Verified through the ProConnect service connection.';
+   try{
+    const {reports}=await ask('proconnect-admin-daily');
+    if(attempt!==version||aborted||!pane.open)return;
+    const latest=reports?.[0];
+    add('h3','Latest daily report',daily);
+    if(!latest)add('p','No daily report is available.',daily);
+    else{
+      add('p',latest.date+' · '+(latest.alerts?.length||0)+' alert categories',daily);
+      const entries=add('ul','',daily);
+      for(const issue of latest.alerts||[])add('li',(issue.code||'').replaceAll('-',' ')+(issue.count==null?'':' · '+issue.count),entries);
+      if(latest.unavailableSources?.length)add('p',latest.unavailableSources.length+' sources unavailable. That does not mean zero activity.',daily);
+    }
+   }catch{if(attempt===version&&!aborted)add('p','Daily reports aren’t connected yet.',daily);}
   }catch(e){if(attempt===version&&!aborted)status.textContent=e.message;}
   finally{if(attempt===version)refresh.disabled=false;}
  }
- pane.addEventListener('toggle',()=>{if(pane.open)load();else{version++;overview.replaceChildren();jobs.replaceChildren();status.textContent='';refresh.disabled=false;}});
+ pane.addEventListener('toggle',()=>{if(pane.open)load();else{version++;overview.replaceChildren();jobs.replaceChildren();daily.replaceChildren();status.textContent='';refresh.disabled=false;}});
  refresh.addEventListener('click',load);
 })();

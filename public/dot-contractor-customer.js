@@ -72,6 +72,7 @@
         card.append(form);
       }
       pane.append(card);
+      window.dotEstimateFeedback?.mount(card,{estimateId:e.id,role:'customer',getKey:()=>location.hash===original?key:''});
     }
   }
   window.addEventListener('hashchange',render);

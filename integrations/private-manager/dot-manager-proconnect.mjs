@@ -5,6 +5,7 @@ const id=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const routes={
  'proconnect-admin-overview':'/overview',
  'proconnect-admin-queue':'/jobs',
+ 'proconnect-admin-daily':'/daily',
  'proconnect-admin-assess':null
 };
 const headers={'content-type':'application/json; charset=utf-8','cache-control':'private, no-store',
@@ -60,6 +61,14 @@ export async function managerProConnectAction(env,source,data){
       actions:Array.isArray(dataOut.actions)?dataOut.actions.slice(0,25).map(i=>({label:text(i?.label,140),detail:text(i?.detail,380)})).filter(i=>i.label):[]
     }});
   }
+  if(action==='proconnect-admin-daily'){
+    if(dataOut.ok!==true||!Array.isArray(dataOut.reports))throw Error('Reports unavailable');
+    return emit({reports:dataOut.reports.slice(0,14).map(r=>({
+      date:text(r?.date,12),checkedAt:text(r?.checkedAt,64),
+      alerts:Array.isArray(r?.alerts)?r.alerts.slice(0,30).map(x=>({code:text(x?.code,70),count:int(x?.count)})):[],
+      unavailableSources:Array.isArray(r?.unavailableSources)?r.unavailableSources.slice(0,30).map(x=>text(x,64)):[]
+    }))});
+  }
   if(action==='proconnect-admin-queue'){
     if(!Array.isArray(dataOut.jobs))throw Error('Bad jobs');
     return emit({jobs:dataOut.jobs.slice(0,100).filter(j=>id.test(j?.id||'')&&allowedStates.has(j.state)&&int(j.version)>0)
@@ -70,6 +79,7 @@ export async function managerProConnectAction(env,source,data){
   return emit({ok:true,job:{id:data.jobId,state:j.state,version:j.version,assessment:a?{
    decision:['free','paid','hold'].includes(a.decision)?a.decision:null,
    laborCents:int(a.laborCents),projectCents:int(a.projectCents),
+   routing:a.routing?{division:text(a.routing.division,24),boardKey:text(a.routing.boardKey,40)}:null,
    questions:Array.isArray(a.questions)?a.questions.slice(0,8).map(s=>text(s,240)):[],rationale:text(a.rationale,380)
   }:null}});
  }catch{return fail('Could not verify the ProConnect connection.',503);}

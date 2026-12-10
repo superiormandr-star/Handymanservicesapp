@@ -1,3 +1,6 @@
+import { recommendDotJobRoute } from './dot-operational-policy.mjs';
+import { recordDotDailyReport,readDotDailyReports } from './dot-daily-operations.mjs';
+import { dotMasterOutreachCheck } from './dot-master-outreach.mjs';
 import { lookupDotCustomer, hasDotPrivateContact } from './dot-customer.mjs';
 import { sessionAuthorized } from './opportunity.mjs';
 import { assessDotJob } from './dot-job-assessment.mjs';
@@ -91,7 +94,8 @@ async function compute(env,r,ownerEvidence=''){
  try{candidate=await fromAI(env,job,photos,docs&&!ownerEvidence);}catch{}
  if(docs&&!ownerEvidence&&candidate?.evidence)candidate={...candidate,evidence:{...candidate.evidence,scope:'unclear'}};
  if(!photos.length&&candidate?.evidence?.photos==='consistent')candidate={...candidate,evidence:{...candidate.evidence,photos:'unavailable'}};
- const result=assessDotJob({job,candidate,related});
+ const assessed=assessDotJob({job,candidate,related});
+ const result={...assessed,routing:recommendDotJobRoute({industry:r.industry,assessment:assessed})};
  return {assessment:result,unavailable:!candidate};
 }
 export async function runScreening(env,id,version=1){
@@ -161,6 +165,19 @@ async function core(request,env,url){
  if(!delegated&&!await sessionAuthorized(request,env))return fail('Owner sign-in required.',401);
  const suffix=url.pathname.slice(API.length);
  if(suffix==='/overview'&&request.method==='GET')return reply(await dotAdminReport(env));
+ if(suffix==='/daily'&&request.method==='GET'){
+   const out=await readDotDailyReports(env);
+   return reply(out,out.ok?200:503);
+ }
+ if(suffix==='/daily'&&request.method==='POST'&&!delegated){
+   const out=await recordDotDailyReport(env);
+   return reply(out,out.ok?200:503);
+ }
+ if(suffix==='/outreach/check'&&request.method==='POST'&&!delegated){
+   const data=await body(request);
+   if(!data||data.mode&&data.mode!=='check')return fail('Only a read-only outreach history check is available here.');
+   return await dotMasterOutreachCheck(env,{...data,mode:'check'});
+ }
  if(suffix==='/jobs'&&request.method==='GET'){
   const r=await list(db.prepare(jobSql+" ORDER BY CASE WHEN s.state IN ('published','rejected') THEN 1 ELSE 0 END,s.updated_at DESC LIMIT 100"));
   return reply({jobs:r.map(pack)});

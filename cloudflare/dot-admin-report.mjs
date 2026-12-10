@@ -1,3 +1,4 @@
+import {getDotEstimateFeedbackSummary} from './dot-estimate-feedback.mjs';
 import { CONTRACTOR_PACKAGES } from '../public/dot-contractor-estimate.mjs';
 // Read-only aggregate report. The caller must enforce the existing owner/manager gate.
 // Do not join independent billing ledgers or expose identities, notes, receipts or route credentials.
@@ -129,6 +130,8 @@ export async function dotAdminReport(env,{now=new Date()}={}) {
     billing:[`SELECT ${statusCases('status',['paid','refunded','partially_refunded','failed','pending'])}
       AS state,COUNT(*) AS count FROM dot_member_billing_records WHERE posted_at>=? AND posted_at<? GROUP BY 1`,[fromSec,sec+1]],
     credits:[ledgerQuery,[sec,sec],one],
+    renewals:["SELECT COUNT(*) AS nextSevenDays FROM dot_member_subscriptions WHERE status='active' AND next_billing_at BETWEEN ? AND ?",[sec,sec+604800],one],
+    assignedSiteB:['SELECT COUNT(*) AS selections FROM dot_contractor_selections',[],one],
     siteB:[siteBQuery,[sec,sec],one],
     siteBBoards:["SELECT COUNT(*) AS routed,COALESCE(SUM(CASE WHEN value_cents>CASE tier WHEN 'contractor-contractor1' THEN 4000000 WHEN 'contractor-contractor2' THEN 20000000 WHEN 'contractor-contractor3' THEN 50000000 ELSE 0 END THEN 1 ELSE 0 END),0) AS overCeiling FROM dot_contractor_board_jobs",[],one],
     jobScreening:[statusSql('dot_job_screening','state',['pending','reviewed','needs_info','membership_required','published','rejected','screening_failed'])],
@@ -146,6 +149,10 @@ export async function dotAdminReport(env,{now=new Date()}={}) {
     revenue:[billingQuery,[fromSec,sec+1],rows=>rows]
   };
   const {revenue:rev,...sources}=Object.fromEntries(await Promise.all(Object.entries(queries).map(async ([k,[s,p,m]])=>[k,await grouped(db,s,p,m)])));
+  try{
+    const f=env?.DOT_ESTIMATE_FEEDBACK==='1'?await getDotEstimateFeedbackSummary(env):null;
+    sources.complaints=f?{available:true,data:f}:{available:false,data:null};
+  }catch{sources.complaints={available:false,data:null};}
   const memberRows=sources.members.data??[];
   const total=(selector)=>memberRows.reduce((acc,row)=>acc+n(selector(row)),0);
   const slots=catalog.map(([division,key,label,catalogEvidence])=>{
@@ -169,6 +176,7 @@ export async function dotAdminReport(env,{now=new Date()}={}) {
     ['paid-through-passed',total(r=>r.expiredActive),'Active after paid-through date','Review provider-verified status before changing access.'],
     ['paid-through-missing',total(r=>r.activeWithoutPaidThrough),'Active without paid-through information','Confirm the source rather than assuming access ended.'],
     ['credits-mode-unknown',total(r=>r.activeWithUnknownCredits),'Unknown credit rules','Do not recalculate or allocate benefits from unverified terms.'],
+    ['complaints-open',sources.complaints.data?.open,'Private complaints await owner review','Review the evidence privately. No enforcement action was taken.'],
     ['billing-failed',countByState(sources.billing,'failed'),'Failed billing records','Verified projection entries in the reporting window; no collection action was taken.'],
     ['billing-pending',countByState(sources.billing,'pending'),'Pending billing records','Pending entries do not count as verified collected revenue.'],
     ['credit-cycles-missing',sources.credits.data?.missingCycles,'Credit cycles unavailable','Active ledger memberships lack a current cycle.'],
@@ -195,7 +203,6 @@ export async function dotAdminReport(env,{now=new Date()}={}) {
   for (const [code,count,title,detail] of metrics)if(n(count)>0)issue(code,title,detail,count);
   if(metrics.some(([code,count])=>/credit|site-b/.test(code)&&n(count)>0))action('review-credits','Review credit and cycle exceptions','Reconcile approved periods, usage and exact account mapping before making changes.');
   if(n(countByState(sources.jobScreening,'pending'))||n(countByState(sources.jobScreening,'needs_info')))action('review-posts','Review the job screening queue','Use the existing job review workflow; this report never publishes jobs.');
-  sources.complaints={available:false,data:null};
   const missing=Object.values(sources).filter(x=>!x.available).length;
   if(missing)issue('source-unavailable','Some sources are unavailable','An unavailable source is not a zero count. Check the rollout configuration and source schemas.',missing,'info');
   const revenue={available:rev.available,from,to:checkedAt,basis:BILLING_BASIS,

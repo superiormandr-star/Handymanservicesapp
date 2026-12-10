@@ -129,6 +129,12 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
     setInput(form,'Type your signature','signedBy','input',{required:true,maxLength:100});
     const consent=setInput(form,'I approve this signature and estimate','consent','input',{required:true});
     consent.type='checkbox';consent.parentElement.className='contractor-consent';
+    const rulesVersion=document.querySelector('meta[name="dot-operational-policy"]')?.content;
+    if(rulesVersion){
+      const policy=setInput(form,'I accept the current Rules & Regulations','rulesAccepted','input',{required:true});
+      policy.type='checkbox';policy.parentElement.className='contractor-consent';
+      const link=element('a','Read Rules & Regulations');link.href='/standards.html';link.target='_blank';link.rel='noopener noreferrer';form.append(link);
+    }
     const submit=element('button','Submit signed estimate');form.append(submit);
     function readRows(){
       return [...rows.children].map(row=>({
@@ -202,11 +208,13 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
           return {label:line.slice(0,i).trim(),cents:cents(line.slice(i+1).trim())};
         });
         const payload={scope:data.scope,materials:data.materials,signedBy:data.signedBy,totalCents,signatureConsent:data.consent==='on',lineItems};
+        if(rulesVersion){payload.rulesVersion=rulesVersion;payload.rulesAccepted=data.rulesAccepted==='on';}
         if(worksheetData)payload.worksheet=worksheetData.entries;
         if(tier===C3&&data.schedule?.trim())payload.schedule=data.schedule.trim();
-        await api('/board/'+tier+'/'+job.id+'/estimates',payload);
+        const accepted=await api('/board/'+tier+'/'+job.id+'/estimates',payload);
         form.remove();
         card.append(element('p','Signed estimate submitted.'));
+        window.dotEstimateFeedback?.mount(card,{estimateId:accepted.estimateId,role:'contractor',getKey:()=>key});
         status('Your estimate is saved.');
         try{await account();}catch(e){if(e.name!=='AbortError')status('Estimate saved. Allowance could not be refreshed; reopen the workspace to check it.');}
       }catch(e){error(e);submit.disabled=false;}
@@ -268,6 +276,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
           card.append(reveal);
         }
         target.append(card);
+        window.dotEstimateFeedback?.mount(card,{estimateId:item.id,role:'contractor',getKey:()=>key});
       }
     }catch(e){error(e);}
   });

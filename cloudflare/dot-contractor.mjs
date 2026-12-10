@@ -1,12 +1,8 @@
 import { sessionAuthorized } from './opportunity.mjs';
 import { hasDotPrivateContact } from './dot-customer.mjs';
-
-export const DOT_CONTRACTOR_TERMS = Object.freeze({
-  'contractor-1': Object.freeze({monthlyCents:95000, maxCents:4000000, estimates:7, itemized:false}),
-  'contractor-2': Object.freeze({monthlyCents:350000, maxCents:20000000, estimates:6, itemized:false}),
-  'contractor-3': Object.freeze({monthlyCents:1000000, maxCents:50000000, estimates:12, itemized:true})
-});
-// Proposed limits above are staged only: no routes use them until separately approved at release.
+import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as DOT_CONTRACTOR_TERMS } from '../public/dot-contractor-estimate.mjs';
+export { DOT_CONTRACTOR_TERMS };
+// Confirmed package terms. The feature flag still requires coordinated integration release.
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const keyformat = /^[a-f0-9]{64}$/;
 const codeformat = /^(?:A|B2?|C[0-9]{1,2}[A-Z]?)$/;
@@ -21,7 +17,7 @@ const nowSeconds = ()=>Math.floor(Date.now()/1000);
 const termsFor = (tier)=>Object.hasOwn(DOT_CONTRACTOR_TERMS,tier)?DOT_CONTRACTOR_TERMS[tier]:null;
 const all = async(stmt)=>(await stmt.all()).results||[];
 const rowToEstimate = r => ({id:r.id,business:r.business_name,totalCents:r.total_cents,
-  scope:r.scope,materials:r.materials,signedBy:r.signed_by,lineItems:JSON.parse(r.line_items),createdAt:r.created_at});
+  scope:r.scope,materials:r.materials,signedBy:r.signed_by,lineItems:JSON.parse(r.line_items),schedule:r.schedule||null,estimateType:termsFor(r.tier)?.type,createdAt:r.created_at});
 const boardProjection = r=>({id:r.job_id,title:r.public_title,city:r.public_city,scope:r.public_scope,
   trade:r.license_scope,projectValueCents:r.value_cents});
 const noContactPattern = /(?:https?:\/\/|www\.|\b\S+@\S+\b|(?:\d[(). -]*){7,})/i;
@@ -74,7 +70,7 @@ async function routeCore(request,env,url,suffix){
     if(suffix==='/owner/route' && method==='POST'){
       const d=await payload(request), terms=termsFor(d.tier);
       const title=text(d.title,3,100), city=text(d.city,2,80), scope=text(d.scope,10,1800);
-      if(!uuid.test(d.jobId||'')||!terms||!positive(d.projectValueCents,terms.maxCents)||!title||!city||!scope||
+      if(!uuid.test(d.jobId||'')||!terms||!positive(d.projectValueCents,terms.cap)||!title||!city||!scope||
           !codeformat.test(d.licenseScope||'')||d.privacyReviewed!==true||[title,city,scope].some(v=>noContactPattern.test(v)))
         return fail('Review scope, licensing, value, and contact privacy before routing.');
       const source=await db.prepare("SELECT customer_private FROM spc2_jobs WHERE id=? AND industry='construction' AND status='open'").bind(d.jobId).first();
@@ -105,7 +101,7 @@ async function routeCore(request,env,url,suffix){
     const [,id,action]=customerPath;
     if(!uuid.test(id)||!await ownJob(db,request,id)) return fail('Job not found or access denied.',404);
     if(!action&&method==='GET'){
-      const entries=await all(db.prepare('SELECT id,business_name,total_cents,scope,materials,signed_by,line_items,created_at FROM dot_contractor_estimates WHERE job_id=? ORDER BY created_at').bind(id));
+      const entries=await all(db.prepare('SELECT q.id,q.business_name,q.total_cents,q.scope,q.materials,q.signed_by,q.line_items,q.schedule,q.created_at,b.tier FROM dot_contractor_estimates q JOIN dot_contractor_board_jobs b ON b.job_id=q.job_id WHERE q.job_id=? ORDER BY q.created_at').bind(id));
       const selected=await db.prepare('SELECT estimate_id AS id FROM dot_contractor_selections WHERE job_id=?').bind(id).first();
       return json({estimates:entries.map(rowToEstimate),selectedEstimateId:selected?.id||null});
     }
@@ -132,9 +128,16 @@ async function routeCore(request,env,url,suffix){
   const profile=await contractor(db,request);
   if(!profile) return fail('Contractor access key required.',401);
   if(suffix==='/account' && method==='GET'){
-    const tiers=await all(db.prepare('SELECT DISTINCT e.tier FROM dot_contractor_entitlements e WHERE contractor_id=? AND '+activeSql+' ORDER BY e.tier').bind(profile.id,now,now));
-    return json({business:profile.business,state:profile.review_state,licenseCurrent:isLicensed(profile,now),tiers:isLicensed(profile,now)?tiers.map(r=>r.tier):[],
-      reviewNote:profile.review_note||null});
+    const licenseCurrent=isLicensed(profile,now);
+    const periods=licenseCurrent?await all(db.prepare(
+      'SELECT e.tier,e.period_start,e.period_end,(SELECT COUNT(*) FROM dot_contractor_estimates q WHERE q.entitlement_id=e.id) AS used '+
+      'FROM dot_contractor_entitlements e WHERE e.contractor_id=? AND '+activeSql+' ORDER BY e.tier').bind(profile.id,now,now)):[];
+    const allowances=periods.map(r=>{
+      const limit=termsFor(r.tier).limit;
+      return {tier:r.tier,limit,used:r.used,remaining:Math.max(0,limit-r.used),
+        periodStart:new Date(r.period_start*1000).toISOString(),periodEnd:new Date(r.period_end*1000).toISOString()};
+    });
+    return json({business:profile.business,state:profile.review_state,licenseCurrent,tiers:allowances.map(r=>r.tier),allowances,reviewNote:profile.review_note||null});
   }
   if(suffix==='/estimates' && method==='GET'){
     const rows=await all(db.prepare(
@@ -142,6 +145,14 @@ async function routeCore(request,env,url,suffix){
       'JOIN dot_contractor_board_jobs b ON b.job_id=q.job_id LEFT JOIN dot_contractor_selections s ON s.job_id=q.job_id '+
       'WHERE q.contractor_id=? ORDER BY q.created_at DESC LIMIT 100').bind(profile.id));
     return json({estimates:rows.map(r=>({id:r.id,jobId:r.job_id,title:r.public_title,totalCents:r.total_cents,selected:r.estimate_id===r.id}))});
+  }
+  const estimateDetail=suffix.match(/^\/estimates\/([a-f0-9-]{36})$/);
+  if(estimateDetail && method==='GET'){
+    const row=await db.prepare(
+      'SELECT q.*,b.tier,b.public_title FROM dot_contractor_estimates q JOIN dot_contractor_board_jobs b ON b.job_id=q.job_id WHERE q.id=? AND q.contractor_id=?'
+    ).bind(estimateDetail[1],profile.id).first();
+    if(!row)return fail('Estimate not found.',404);
+    return json({estimate:{...rowToEstimate(row),title:row.public_title,worksheet:JSON.parse(row.worksheet_json)}});
   }
   if(suffix==='/reconsider' && method==='POST'){
     const d=await payload(request);
@@ -160,7 +171,7 @@ async function routeCore(request,env,url,suffix){
     const {name,email,phone,address}=JSON.parse(contact.customer_private);
     return json({contact:{name,email,phone,address}});
   }
-  const match=suffix.match(/^\/board\/(contractor-[123])(?:\/([a-f0-9-]{36})\/estimates)?$/);
+  const match=suffix.match(/^\/board\/(contractor-contractor[123])(?:\/([a-f0-9-]{36})\/estimates)?$/);
   if(!match)return fail('Not found.',404);
   if(!isLicensed(profile,now))return fail('Current owner-verified contractor license required.',403);
   const [,tier,id]=match, terms=termsFor(tier), ent=await active(db,profile.id,tier,now);
@@ -171,26 +182,40 @@ async function routeCore(request,env,url,suffix){
     "AND (SELECT count(*) FROM dot_contractor_estimates q WHERE q.job_id=b.job_id)<j.bid_limit ";
   if(!id&&method==='GET'){
     const data=await all(db.prepare('SELECT b.job_id,b.public_title,b.public_city,b.public_scope,b.license_scope,b.value_cents '+common+'ORDER BY b.routed_at DESC LIMIT 100')
-      .bind(tier,terms.maxCents,profile.license_scopes));
+      .bind(tier,terms.cap,profile.license_scopes));
     return json({tier,jobs:data.map(boardProjection)});
   }
   if(!id||method!=='POST'||!uuid.test(id))return fail('Method not allowed.',405);
   const d=await payload(request);
   const scope=text(d.scope,10,2000),materials=text(d.materials,2,1500),signedBy=text(d.signedBy,2,100),items=d.lineItems??[];
-  if(!scope||!materials||!signedBy||d.signatureConsent!==true||!positive(d.totalCents,terms.maxCents)||!Array.isArray(items)||
+  if(!scope||!materials||!signedBy||d.signatureConsent!==true||!positive(d.totalCents,terms.cap)||!Array.isArray(items)||
      (!terms.itemized&&items.length!==0)||(terms.itemized&&(!items.length||items.length>25||
-       !items.every(i=>i&&text(i.label,2,160)&&positive(i.cents,terms.maxCents))||items.reduce((n,i)=>n+i.cents,0)!==d.totalCents)))
+       !items.every(i=>i&&text(i.label,2,160)&&positive(i.cents,terms.cap))||items.reduce((n,i)=>n+i.cents,0)!==d.totalCents)))
     return fail('Provide a signed estimate with scope, materials, and the required estimate format.');
+  let worksheet=[];
+  const schedule=d.schedule===undefined||d.schedule===''?'':text(d.schedule,2,1200);
+  if(d.schedule!==undefined&&d.schedule!==''&&(!terms.itemized||!schedule))return fail('Scheduling notes are only available for Contractor 3.');
+  if(d.worksheet!==undefined){
+    if(!Array.isArray(d.worksheet))return fail('Invalid cost worksheet.');
+    if(d.worksheet.length){
+      let calculated;
+      try{calculated=calculateContractorWorksheet(tier,d.worksheet)}catch(e){return fail(e.message);}
+      if(calculated.subtotalCents!==d.totalCents)return fail('Worksheet subtotal and estimate total must match.');
+      worksheet=calculated.rows;
+      if(terms.itemized&&(items.length!==worksheet.length||!items.every((i,n)=>i.cents===worksheet[n].amountCents&&i.label.trim()===worksheet[n].label)))
+        return fail('Itemized estimate lines must match the worksheet.');
+    }
+  }
   const estimate=crypto.randomUUID();
   const r=await db.prepare(
-    'INSERT INTO dot_contractor_estimates(id,job_id,contractor_id,entitlement_id,total_cents,scope,materials,signed_by,line_items,business_name,created_at) '+
-    'SELECT ?,b.job_id,?,?,?,?,?,?,?,?,? '+common+"AND b.job_id=? "+
+    'INSERT INTO dot_contractor_estimates(id,job_id,contractor_id,entitlement_id,total_cents,scope,materials,signed_by,line_items,business_name,created_at,worksheet_json,schedule) '+
+    'SELECT ?,b.job_id,?,?,?,?,?,?,?,?,?,?,? '+common+"AND b.job_id=? "+
     "AND EXISTS(SELECT 1 FROM dot_contractor_entitlements e JOIN dot_contractor_profiles p ON p.id=e.contractor_id WHERE e.id=? AND e.contractor_id=? AND e.tier=? AND "+activeSql+
     " AND p.review_state='approved' AND p.license_until>? AND b.license_scope IN (SELECT value FROM json_each(p.license_scopes))) "+
     "AND (SELECT count(*) FROM dot_contractor_estimates q WHERE q.entitlement_id=?)<? "+
     "ON CONFLICT(job_id,contractor_id) DO NOTHING"
-  ).bind(estimate,profile.id,ent.id,d.totalCents,scope,materials,signedBy,JSON.stringify(items.map(i=>({label:i.label.trim(),cents:i.cents}))),profile.business,now,
-    tier,terms.maxCents,profile.license_scopes,id,ent.id,profile.id,tier,now,now,now,ent.id,terms.estimates).run();
+  ).bind(estimate,profile.id,ent.id,d.totalCents,scope,materials,signedBy,JSON.stringify(items.map(i=>({label:i.label.trim(),cents:i.cents}))),profile.business,now,JSON.stringify(worksheet),schedule,
+    tier,terms.cap,profile.license_scopes,id,ent.id,profile.id,tier,now,now,now,ent.id,terms.limit).run();
   return changed(r)?json({estimateId:estimate},201):fail('Job unavailable, response limit reached, or estimate allowance exhausted.',409);
 }
 export async function dotContractorApi(request,env,url=new URL(request.url)){

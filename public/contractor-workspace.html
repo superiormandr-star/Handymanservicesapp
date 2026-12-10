@@ -2,12 +2,17 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <title>Contractor Services | Superior ProConnect</title>
-<link rel="stylesheet" href="/workspace.css"><script src="/dot-contractor-workspace.js" defer></script></head>
+<link rel="stylesheet" href="/workspace.css"><script src="/dot-contractor-workspace.js" type="module"></script>
+<style>
+.contractor-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 24px}.contractor-package{border:1px solid #ccd8e6;border-top:3px solid #b29350;border-radius:12px;padding:16px;min-width:0}.contractor-package h3{margin:0 0 6px}.contractor-package strong{font-size:1.2rem}.contractor-package ul{padding-left:1.2rem;margin:10px 0}.contractor-package li+li{margin-top:3px}.contractor-job{border:1px solid #ccd8e6;border-radius:12px;padding:16px;margin:12px 0}.worksheet{border:1px solid #a9bacd;border-radius:10px;padding:12px;margin:16px 0;min-width:0}.worksheet-row{display:grid;grid-template-columns:1fr 2fr .85fr .85fr 1fr auto;gap:8px;align-items:end;border-bottom:1px solid #ccd8e6;padding:0 0 12px;margin-bottom:10px}.worksheet-row label{min-width:0}.worksheet-row button{margin:0}.worksheet-help{margin:4px 0 8px}.contractor-total{font-weight:750}.contractor-consent{display:flex;align-items:flex-start;gap:8px}.contractor-consent input{width:auto;margin:4px 0 0}.contractor-allowance{font-size:.96rem;line-height:1.4;min-height:2.9em}.contractor-package button{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:800px){.contractor-grid{grid-template-columns:1fr}.contractor-allowance{min-height:0}.worksheet-row{grid-template-columns:1fr 1fr}.worksheet-row button{grid-column:1/-1;justify-self:start}.worksheet-row input,.worksheet-row select{min-height:44px}}
+</style></head>
 <body><header><a href="/" class="pro-brand"><img src="/logos/Superior_ProConnect_Master.jpg" alt="" width="42" height="42">SUPERIOR <strong>PROCONNECT</strong></a><span>SITE B</span></header>
 <main><section class="card"><p class="eyebrow">CONSTRUCTION SITE B</p><h1>Contractor Services</h1>
 <p>Licensed contractors apply for review before accessing a board. Each independently activated membership opens only its own board. Bids and Automotive are separate.</p>
 <p><a href="/#construction">Handyman Services</a> · <a href="/bid-intelligence.html">Bid Desk</a></p>
 <p role="status" id="contractor-status"></p>
+<section aria-labelledby="contractor-packages-title"><h2 id="contractor-packages-title">Contractor memberships</h2><div id="contractor-packages" class="contractor-grid"></div><noscript>JavaScript is needed to view the interactive boards and estimate tools.</noscript></section>
 <section id="contractor-entry">
 <h2>Apply for review</h2><form id="contractor-apply">
 <label>Which service do you provide?<select name="providerType"><option value="contractor">Licensed contractor services</option><option value="handyman">Handyman services</option></select></label>

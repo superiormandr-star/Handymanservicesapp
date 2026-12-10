@@ -14,6 +14,18 @@
     return data;
   }
   const usd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
+  function downloadEstimate(estimate,approved){
+    const text=['Superior ProConnect · Contractor Services','Estimate '+estimate.id,
+      'Contractor: '+estimate.business,'Type: '+(estimate.estimateType||'Estimate'),
+      'Selection: '+(approved?'Selected by customer':'Not selected'),
+      'Total: '+usd(estimate.totalCents),'','Scope: '+estimate.scope,'Materials: '+estimate.materials,
+      ...estimate.lineItems.map(item=>item.label+' — '+usd(item.cents)),
+      ...(estimate.schedule?['','Schedule: '+estimate.schedule]:[]),
+      '','Signed by: '+estimate.signedBy].join('\n');
+    const localUrl=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+    const link=document.createElement('a');link.href=localUrl;link.download='proconnect-estimate.txt';
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(localUrl),1000);
+  }
   async function render(){
     const m=view();
     pane.hidden=true;pane.replaceChildren();
@@ -33,6 +45,9 @@
         for(const item of e.lineItems)list.append(make('li',item.label+' — '+usd(item.cents)));
         card.append(list);
       }
+      if(e.schedule)card.append(make('p','Schedule: '+e.schedule));
+      const download=make('button','Download estimate');
+      download.type='button';download.onclick=()=>downloadEstimate(e,data.selectedEstimateId===e.id);card.append(download);
       if(!data.selectedEstimateId){
         const select=make('button','Select this contractor');
         select.type='button';card.append(select);

@@ -8,15 +8,37 @@ CREATE TABLE IF NOT EXISTS dot_contractor_profiles (
 );
 CREATE TABLE IF NOT EXISTS dot_contractor_entitlements (
   id TEXT PRIMARY KEY, contractor_id TEXT NOT NULL REFERENCES dot_contractor_profiles(id),
-  tier TEXT NOT NULL CHECK(tier IN ('contractor-1','contractor-2','contractor-3')),
+  tier TEXT NOT NULL CHECK(tier IN ('contractor-contractor1','contractor-contractor2','contractor-contractor3')),
   period_start INTEGER NOT NULL, period_end INTEGER NOT NULL CHECK(period_end>period_start),
   status TEXT NOT NULL CHECK(status IN ('active','revoked')),
   UNIQUE(contractor_id,tier,period_start)
 );
 CREATE INDEX IF NOT EXISTS dot_contractor_entitlement_window ON dot_contractor_entitlements(contractor_id,tier,status,period_end);
+-- Prevent overlapping active periods from opening multiple same-tier allowances.
+CREATE TRIGGER IF NOT EXISTS dot_contractor_entitlement_insert BEFORE INSERT ON dot_contractor_entitlements
+WHEN NEW.status='active' AND EXISTS (
+  SELECT 1 FROM dot_contractor_entitlements e WHERE e.id<>NEW.id AND e.contractor_id=NEW.contractor_id AND e.tier=NEW.tier
+  AND e.status='active' AND e.period_start<NEW.period_end AND e.period_end>NEW.period_start
+)
+BEGIN
+ SELECT RAISE(ABORT,'Overlapping active entitlement period');
+END;
+CREATE TRIGGER IF NOT EXISTS dot_contractor_entitlement_update BEFORE UPDATE ON dot_contractor_entitlements
+WHEN NEW.status='active' AND EXISTS (
+  SELECT 1 FROM dot_contractor_entitlements e WHERE e.id<>OLD.id AND e.contractor_id=NEW.contractor_id AND e.tier=NEW.tier
+  AND e.status='active' AND e.period_start<NEW.period_end AND e.period_end>NEW.period_start
+)
+BEGIN
+ SELECT RAISE(ABORT,'Overlapping active entitlement period');
+END;
+CREATE TRIGGER IF NOT EXISTS dot_contractor_entitlement_identity BEFORE UPDATE ON dot_contractor_entitlements
+WHEN NEW.id<>OLD.id OR NEW.contractor_id<>OLD.contractor_id OR NEW.tier<>OLD.tier OR NEW.period_start<>OLD.period_start
+BEGIN
+ SELECT RAISE(ABORT,'Cannot reassign a verified period');
+END;
 CREATE TABLE IF NOT EXISTS dot_contractor_board_jobs (
   job_id TEXT PRIMARY KEY REFERENCES spc2_jobs(id),
-  tier TEXT NOT NULL CHECK(tier IN ('contractor-1','contractor-2','contractor-3')),
+  tier TEXT NOT NULL CHECK(tier IN ('contractor-contractor1','contractor-contractor2','contractor-contractor3')),
   public_title TEXT NOT NULL, public_city TEXT NOT NULL, public_scope TEXT NOT NULL,
   license_scope TEXT NOT NULL, value_cents INTEGER NOT NULL CHECK(value_cents>0), routed_at INTEGER NOT NULL
 );
@@ -27,6 +49,7 @@ CREATE TABLE IF NOT EXISTS dot_contractor_estimates (
   entitlement_id TEXT NOT NULL REFERENCES dot_contractor_entitlements(id),
   total_cents INTEGER NOT NULL CHECK(total_cents>0), scope TEXT NOT NULL, materials TEXT NOT NULL,
   signed_by TEXT NOT NULL, line_items TEXT NOT NULL, business_name TEXT NOT NULL,
+  worksheet_json TEXT NOT NULL DEFAULT '[]', schedule TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, UNIQUE(job_id,contractor_id)
 );
 CREATE INDEX IF NOT EXISTS dot_contractor_period_usage ON dot_contractor_estimates(entitlement_id);

@@ -47,7 +47,10 @@ test('Cloudflare membership enrollment persists, requires private key, and never
  assert.equal(enrollment.status,201);
  const data=await enrollment.json();
  assert.equal(data.packageKey,'automotive-professional');
- assert.match(data.checkoutUrl,/^https:\/\/www\.paypal\.com\/webapps\/billing\/plans\/subscribe\?plan_id=P-/);
+ assert.equal(data.checkoutUrl,null,'never emit a generic, unbound checkout link');
+ assert.equal(data.automaticCheckoutAvailable,false);
+ const checkout=await worker.fetch(request('/api/membership-checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId:data.requestId,accessKey:data.accessKey})}),env);
+ assert.equal(checkout.status,503);
  assert.equal(DB.records.size,1);
  let result=await worker.fetch(request('/api/membership/status?id='+data.requestId,{headers:{'x-membership-key':data.accessKey}}),env);
  assert.equal(result.status,200);

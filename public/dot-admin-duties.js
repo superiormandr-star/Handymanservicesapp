@@ -49,7 +49,7 @@
    if(!isOpen()||!complaints.open)return;
    if(!rows.length)make('p','No complaints reported.',c);
    for(const r of rows){
-    const row=make('article',undefined,c);make('h3','Complaint · '+r.role,row);
+    const row=make('article',undefined,c);make('h3','Complaint · '+({automotive:'Automotive','site-a':'Site A','site-b':'Site B'}[r.division]||'Estimate')+' · '+r.role,row);
     make('p',r.body,row);make('small',r.reviewState+' · '+r.createdAt,row);
     const state=r.reviewState==='open'?'reviewed':r.reviewState==='reviewed'?'resolved':null;
     if(state)button(state==='reviewed'?'Mark reviewed':'Mark resolved',row,async()=>{

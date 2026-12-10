@@ -1,5 +1,6 @@
+import {dotDivisionSelectionApi} from './dot-division-selection.mjs';
 import {membershipLifecycle} from './spc2-webhook-lifecycle.mjs';
-import {prepareBillingProjection} from './spc2-billing-projection.mjs';
+import {prepareBillingProjection,prepareBillingEventCursor} from './spc2-billing-projection.mjs';
 import {DOT_POLICY_VERSION,dotPolicyAcceptance} from './dot-operational-policy.mjs';
 import {recordDotDailyReport} from './dot-daily-operations.mjs';
 import {dotEstimateFeedbackApi} from './dot-estimate-feedback.mjs';
@@ -377,9 +378,13 @@ async function spc2MembershipApi(request,env,url){
  const now=Date.now(),at=new Date(now).toISOString();
  let active=!bad&&spc2SubscriptionPaid(subscription,plan);
  let paymentStatus=active?'confirmed':bad?'stopped':'awaiting_confirmed_payment',status=active?'active':'pending';
- let projection=[];
+ let projection=[],cursor=null;
  if(env.SPC2_BILLING_LIFECYCLE==='1'){
   try{
+   const eventAt=Date.parse(event.create_time||'');
+   if(!Number.isSafeInteger(eventAt)||eventAt<=0||eventAt>now+300000)return spc2Error('Invalid provider event time',400);
+   const isReversal=/SALE\.(REFUNDED|REVERSED)$/.test(event.event_type);
+   cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal});
    const binding=await env.DB.prepare('SELECT b.membership_id,s.paid_through_at,s.status FROM spc2_billing_bindings b LEFT JOIN dot_member_subscriptions s ON s.id=b.membership_id WHERE b.application_id=?').bind(application.id).first();
    if(!binding)return spc2Error('Verified membership binding unavailable',503);
    const prior=Number(binding.paid_through_at);
@@ -396,12 +401,12 @@ async function spc2MembershipApi(request,env,url){
   }catch{return spc2Error('Membership lifecycle verification unavailable',503)}
  }
  try{
-  await env.DB.batch([
-   env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,at),
-   env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=? AND changes()=1')
-    .bind(id,paymentStatus,status,at,application.id),
-   ...projection
-  ]);
+  const log=env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,at);
+  const store=env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=? AND changes()=1')
+    .bind(id,paymentStatus,status,at,application.id);
+  const result=await env.DB.batch(cursor?[log,cursor,...projection,store]:[log,store]);
+  if(result[0]?.meta?.changes===0)return spc2Json({received:true,duplicate:true});
+  if(cursor&&result[1]?.meta?.changes===0)return spc2Json({received:true,activation:'unchanged'});
  }catch{return spc2Error('Subscription update could not be saved',503)}
  return spc2Json({received:true,activation:active?'active':'pending'});
 }
@@ -438,6 +443,9 @@ export default {
   },
   async fetch(request, env,ctx) {
     const url = new URL(request.url);
+    // Preserve the production retirement: Personal AI lives only in the private Command Center.
+    if (/^\/api\/manager\/personal(?:\/|$)/.test(url.pathname))
+      return spc2Error('This action is no longer available here.',404);
     if (url.pathname === '/api/admin/business-manager') return managerBridge(request,env,url);
     if(env.DOT_JOB_SCREENING==='1'&&request.method==='GET'&&['/manager-workspace','/manager-workspace.html','/opportunity/manager','/opportunity/manager/'].includes(url.pathname)){
       const response=await env.ASSETS.fetch(new Request(new URL('/manager-workspace',url),request));
@@ -459,6 +467,7 @@ export default {
     }
     { const result=await dotMembershipCenterApi(request,env,url); if(result)return result; }
     { const result=await dotJobScreeningApi(request,env,url,ctx); if(result)return result; }
+    { const result=await dotDivisionSelectionApi(request,env,url); if(result)return result; }
     { const result=await dotEstimateFeedbackApi(request,env,url); if(result)return result; }
     { const result = await opportunityApi(request,env); if(result)return result; }
     if(env.DOT_CUSTOMER_WORKFLOWS==='1'||env.DOT_JOB_SCREENING==='1'){ const result=await dotCustomerApi(request,env,url); if(result)return result; }
@@ -509,14 +518,18 @@ export default {
     const memberEntry=env.DOT_MEMBERSHIP_CENTER==='1'&&request.method==='GET'&&
       (memberPanel||assetPath==='/business-management'||assetPath==='/bid-intelligence');
     const publicHomepageOrBid=['','/index','/bid-intelligence'].includes(assetPath);
+    const divisionFeedback=env.DOT_ESTIMATE_FEEDBACK==='1'&&env.DOT_DIVISION_ESTIMATE_FEEDBACK==='1';
+    if(assetPath==='/estimate-feedback'&&!divisionFeedback)return new Response('Estimate feedback is not available.',{status:503,headers:{'cache-control':'private, no-store'}});
     const contractorFeedback=env.DOT_ESTIMATE_FEEDBACK==='1'&&assetPath==='/contractor-workspace';
     const siteBDuties=env.DOT_MANAGER_DUTIES==='1'&&assetPath==='/contractor-workspace';
-    if(request.method==='GET' && (publicHomepageOrBid||memberEntry||contractorFeedback||siteBDuties)){
+    if(request.method==='GET' && (publicHomepageOrBid||memberEntry||contractorFeedback||siteBDuties||(assetPath==='/pro'&&divisionFeedback))){
       const homepage=assetPath===''||assetPath==='/index';
       const memberMount=memberEntry?(homepage?['#customer-account-panel','customer']:memberPanel):null;
       const scripts=[];
+      if(homepage&&env.DOT_DIVISION_SELECTION==='1'&&env.DOT_JOB_SCREENING==='1'&&env.DOT_MANAGER_DUTIES==='1'&&env.SPC2_BILLING_LIFECYCLE==='1')scripts.push('<script src="/dot-division-selection.js" defer></script>');
       if(homepage&&env.DOT_MANAGER_DUTIES==='1')scripts.push('<script src="/dot-policy-acceptance.js" defer></script>');
       if((homepage||assetPath==='/contractor-workspace')&&env.DOT_ESTIMATE_FEEDBACK==='1')scripts.push('<script src="/dot-estimate-feedback.js" defer></script>');
+      if(homepage&&divisionFeedback)scripts.push('<script src="/dot-division-estimate-feedback.js" defer></script>');
       if(siteBDuties)scripts.push('<script src="/dot-policy-acceptance.js" defer></script>');
       if(homepage&&(env.DOT_CUSTOMER_WORKFLOWS==='1'||env.DOT_JOB_SCREENING==='1'))scripts.push('<script src="/dot-customer-form.js" defer></script>');
       if(homepage&&env.DOT_JOB_SCREENING==='1')scripts.push('<script src="/dot-job-screening-customer.js" defer></script>');
@@ -540,6 +553,9 @@ export default {
               el.append('<p><a href="/membership-credits.html?role=professional">Already a member? Open Membership &amp; Credits</a></p>',{html:true});
             }});
           }
+          if(assetPath==='/pro'&&divisionFeedback)rewrite.on('#signin',{element(el){
+            el.append('<p><a href="/estimate-feedback.html">Site A and Automotive estimate feedback</a></p>',{html:true});
+          }});
           if(contractorFeedback||siteBDuties)rewrite.on('head',{element(el){
             el.append('<meta name="dot-operational-policy" content="'+(siteBDuties?DOT_POLICY_VERSION:'')+'">',{html:true});
           }});

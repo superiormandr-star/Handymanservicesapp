@@ -8,14 +8,28 @@ export async function prepareBillingProjection(db, applicationId, verified) {
  !["active","pending","past_due","suspended","canceled","expired"].includes(verified.status)) throw new Error("Invalid verified billing state");
  return [db.prepare(`INSERT INTO dot_member_subscriptions
  (id,subject_role,subject_id,package_key,package_label,monthly_cents,status,next_billing_at,paid_through_at,verified_at,credit_mode)
- VALUES (?,?,?,?,?,?,?,?,?,?,'unknown')
+ SELECT ?,?,?,?,?,?,?,?,?,?,'unknown' WHERE changes()=1
  ON CONFLICT(id) DO UPDATE SET status=excluded.status, monthly_cents=excluded.monthly_cents,
  next_billing_at=excluded.next_billing_at, paid_through_at=excluded.paid_through_at, verified_at=excluded.verified_at
  WHERE dot_member_subscriptions.subject_role=excluded.subject_role
  AND dot_member_subscriptions.subject_id=excluded.subject_id
  AND dot_member_subscriptions.package_key=excluded.package_key
- AND excluded.verified_at>dot_member_subscriptions.verified_at`).bind(
+ AND excluded.verified_at>=dot_member_subscriptions.verified_at`).bind(
  binding.membership_id,binding.subject_role,binding.subject_id,binding.package_key,
  verified.packageLabel,verified.monthlyCents,verified.status,verified.nextBillingAt??null,
  verified.paidThroughAt??null,verified.verifiedAt)];
+}
+
+// Executed after event insertion in the same D1 transaction. changes() admits
+// only the newly inserted notification, so retries cannot advance this cursor.
+export function prepareBillingEventCursor(db,{subscriptionId,eventId,eventAt,isReversal}){
+ return db.prepare(`INSERT INTO spc2_billing_event_cursors
+  (subscription_id,event_id,provider_event_at,reversal_hold)
+  SELECT ?,?,?,? WHERE changes()=1
+  ON CONFLICT(subscription_id) DO UPDATE SET event_id=excluded.event_id,
+  provider_event_at=MAX(excluded.provider_event_at,spc2_billing_event_cursors.provider_event_at),
+  reversal_hold=excluded.reversal_hold
+  WHERE spc2_billing_event_cursors.reversal_hold=0
+  AND (excluded.reversal_hold=1 OR excluded.provider_event_at>spc2_billing_event_cursors.provider_event_at)`)
+  .bind(subscriptionId,eventId,eventAt,isReversal?1:0);
 }

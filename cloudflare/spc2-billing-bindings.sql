@@ -14,3 +14,12 @@ BEGIN
 END;
 -- Only trusted server-side registration may insert a binding after authenticating
 -- the subject and validating package eligibility. Never infer ownership by email.
+
+-- A provider-ordered cursor per subscription. Reversals hold access for owner review
+-- even if an earlier activation/renewal reaches Cloudflare afterward.
+CREATE TABLE IF NOT EXISTS spc2_billing_event_cursors (
+ subscription_id TEXT PRIMARY KEY,
+ event_id TEXT NOT NULL,
+ provider_event_at INTEGER NOT NULL,
+ reversal_hold INTEGER NOT NULL CHECK(reversal_hold IN (0,1))
+);

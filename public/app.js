@@ -164,6 +164,14 @@ async function showPrivateJob(){
    item.remainingSlots+' slot(s) available or reserved · '+item.status.toUpperCase();
   const node=$('#customer-job-bids');
   node.innerHTML=renderPrivateEstimateCards(item);
+  if(window.dotDivisionFeedback){
+   const panel=document.createElement('section');
+   node.append(panel);
+   window.dotDivisionFeedback.mountCustomer(panel,id,()=> {
+    const current=privateJobPath();
+    return current?.[1]===id ? current[2] : '';
+   });
+  }
   if(item.selectedProfessional)node.innerHTML+='<p class="customer-selected"><strong>You selected: '+escapeHtml(item.selectedProfessional.name)+'</strong><br>'+
    escapeHtml(item.selectedProfessional.phone||'No phone listed')+'<br>'+
    (item.selectedProfessional.website?'<a href="'+escapeHtml(item.selectedProfessional.website)+'" rel="noopener noreferrer" target="_blank">Professional website</a>':'')+

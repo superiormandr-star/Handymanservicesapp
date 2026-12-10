@@ -12,7 +12,7 @@
     const list=e('ul');
     for(const item of entries){
       const li=e('li');
-      const role=item.role==='customer'?'Customer':'Contractor';
+      const role=item.role==='customer'?'Customer':item.role==='professional'?'Professional':'Contractor';
       const kind=item.kind==='complaint'?'Private complaint':item.kind==='clarification'?'Clarification':'Comment';
       li.append(e('strong',role+' · '+kind),e('p',item.body));
       const minutes=Date.parse(item.createdAt);
@@ -22,8 +22,8 @@
     }
     container.replaceChildren(list.childElementCount?list:e('p','No feedback yet.'));
   }
-  function mount(target,{estimateId,role,getKey}={}){
-    if(!target||!['customer','contractor'].includes(role)||typeof getKey!=='function'||!/^[a-f0-9-]{36}$/.test(estimateId||''))return;
+  function mount(target,{estimateId,role,getKey,division=false}={}){
+    if(!target||!['customer','contractor','professional'].includes(role)||typeof getKey!=='function'||!/^[a-f0-9-]{36}$/.test(estimateId||''))return;
     const panel=e('details'), summary=e('summary','Estimate feedback and complaints'), status=e('p'), history=e('div');
     status.setAttribute('role','status');
     const form=e('form'), kindLabel=e('label','Feedback type'), kind=e('select');
@@ -54,9 +54,10 @@
         :'Only you can see this comment unless this estimate is selected.';
       if(!preset)note.append(' Do not include personal details, contact information, links, or addresses.');
     };
-    const authed=key=>({[role==='customer'?'x-customer-key':'x-contractor-key']:key});
+    const authed=key=>({[role==='customer'?'x-customer-key':role==='professional'?'x-pro-token':'x-contractor-key']:key});
+    const path=(division?'division/':'')+estimateId;
     const load=async(key)=>{
-      const data=await request(estimateId,{headers:authed(key)});
+      const data=await request(path,{headers:authed(key)});
       if(!panel.isConnected||getKey()!==key)return;
       selected=data.selected===true;
       feedbackList(history,Array.isArray(data.entries)?data.entries:[]);
@@ -84,7 +85,7 @@
       send.disabled=true;
       status.textContent='Saving feedback…';
       try{
-        await request(estimateId,{headers:authed(key),data:{...data,requestId:pending.id}});
+        await request(path,{headers:authed(key),data:{...data,requestId:pending.id}});
         if(getKey()!==key||!panel.isConnected)return;
         pending=null;body.value='';
         status.textContent='Feedback saved.';

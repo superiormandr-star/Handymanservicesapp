@@ -195,7 +195,7 @@ $('#customer-job-form').addEventListener('submit',async event=>{
   const response=await api('/api/jobs',{method:'POST',headers:accountKey?{'x-customer-account':accountKey}:{},body:JSON.stringify({...fields,attachments,consent:form.elements.consent.checked,rulesAccepted:form.elements.rulesAccepted.checked})});
   if(!response.jobId||!response.customerKey)throw Error('Job link was not returned. Please contact the owner before posting again.');
   form.reset();location.hash='#my-job/'+response.jobId+'/'+response.customerKey;
-  jobMessage('Posted. Save your private job link.');
+  jobMessage(response.status==='pending_screening'?'Submitted for screening. Your job is not public yet. Save your private job link.':'Posted. Save your private job link.');
  }catch(err){jobMessage(err.message,true)}
  finally{button.disabled=false}
 });

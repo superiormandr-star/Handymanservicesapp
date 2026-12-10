@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Site B Review | Superior ProConnect</title>
+<link rel="stylesheet" href="/workspace.css"><script src="/dot-contractor-review.js" defer></script></head>
+<body><header><a href="/" class="pro-brand"><img src="/logos/Superior_ProConnect_Master.jpg" alt="" width="42" height="42">SUPERIOR <strong>PROCONNECT</strong></a><span>SITE B REVIEW</span></header>
+<main><section class="card"><h1>Site B review</h1><p>Sign in to the existing <a href="/opportunity">ProConnect owner workspace</a> before opening this page.</p><p id="review-status" role="status"></p>
+<div id="review-body" hidden>
+<h2>License applications</h2><button id="load-applications" type="button" class="secondary">Refresh applications</button><ul id="applications"></ul>
+<form id="license"><label>Application ID<input name="contractorId" required maxlength="36"></label>
+<label>Decision<select name="decision"><option value="approve">Approve verified license</option><option value="reject">Reject for reconsideration</option></select></label>
+<label>License expiry date (approved only)<input name="date" type="date"></label>
+<label>Verified license classes (comma-separated, for example B, C8)<input name="scopes" maxlength="100"></label>
+<label>Note shown to applicant <textarea name="note" required minlength="3" maxlength="500"></textarea></label>
+<button>Save license review</button></form>
+<h2>Route a Construction job</h2><p>Review the job privately first. Enter a new, anonymous summary, not the customer’s original description. The board is limited to eligible members of that single tier.</p>
+<form id="route"><label>Job ID<input name="jobId" required maxlength="36"></label>
+<label>Board<select name="tier"><option value="contractor-contractor1">Contractor 1</option><option value="contractor-contractor2">Contractor 2</option><option value="contractor-contractor3">Contractor 3</option></select></label>
+<label>Reviewed project value in USD<input name="value" required inputmode="decimal"></label>
+<label>Required license classification<input name="licenseScope" required maxlength="5"></label>
+<label>Public title<input name="title" required maxlength="100"></label>
+<label>City only<input name="city" required maxlength="80"></label>
+<label>Sanitized scope<textarea name="scope" required minlength="10" maxlength="1800"></textarea></label>
+<label><input name="privacy" type="checkbox" required> I verified that the summary excludes identity and contact information.</label>
+<button>Route job to board</button></form>
+</div></section></main></body></html>

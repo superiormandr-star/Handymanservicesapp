@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#071a35">
+<title>ProConnect Operations | Owner workspace</title>
+<link rel="stylesheet" href="/dot-admin-operations.css">
+<script src="/dot-admin-operations.js" defer></script>
+<script src="/dot-admin-duties.js" defer></script>
+</head>
+<body>
+<header class="mast">
+  <a class="brand" href="/opportunity"><img src="/logos/Superior_ProConnect_Master.jpg" alt="" width="48" height="48"><span>Superior ProConnect Network</span></a>
+  <a href="/opportunity">Owner console</a>
+</header>
+<main class="page">
+  <section class="hero" aria-labelledby="page-title">
+    <p class="eyebrow">Private owner workspace</p>
+    <h1 id="page-title">ProConnect Operations</h1>
+    <p>Review customer jobs and monitor packages. Assessments support a decision; only the owner can publish. No payment or credit changes are made here.</p>
+    <p id="page-status" class="notice" role="status" aria-live="polite">Checking owner access…</p>
+    <div class="controls">
+      <a id="owner-sign-in" class="button" href="/opportunity" hidden>Open owner sign-in</a>
+      <button id="reload-all" class="button secondary" type="button" hidden>Refresh workspace</button>
+      <a id="jump-jobs" class="button secondary" href="#queue-title" hidden>Jump to customer jobs</a>
+    </div>
+  </section>
+  <div id="workspace" hidden>
+    <section class="card" aria-labelledby="overview-title">
+      <div class="section-head"><h2 id="overview-title">Package and operations overview</h2><p id="overview-status" role="status" aria-live="polite"></p></div>
+      <dl id="metrics" class="metrics"></dl>
+      <div id="issues"></div>
+      <details class="fold"><summary>Package list</summary><div id="packages" class="package-grid"></div></details>
+      <details class="fold"><summary>Source counts</summary><div id="sources" class="package-grid"></div></details>
+    </section>
+    <div class="review-grid">
+      <section class="card queue" aria-labelledby="queue-title">
+        <h2 id="queue-title">Customer jobs</h2>
+        <p id="queue-status" role="status" aria-live="polite"></p>
+        <ul id="jobs" class="jobs"></ul>
+      </section>
+      <section class="card detail" id="job-panel" aria-labelledby="job-title" tabindex="-1">
+        <h2 id="job-title">Job review</h2>
+        <p id="job-status" class="notice" role="status" aria-live="polite">Choose a customer job to begin.</p>
+        <div id="job-detail"></div>
+      </section>
+    </div>
+  </div>
+  <noscript><p>Enable JavaScript to use the owner workspace. Job and package records are not included in this page.</p></noscript>
+</main>
+<footer>Superior ProConnect Network</footer>
+</body>
+</html>

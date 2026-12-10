@@ -1,0 +1,15 @@
+.project-logo{border:2px solid #d8b45d;border-radius:0!important}
+.bid-wrap h1{font-size:clamp(2rem,5vw,3.5rem);margin:.3em 0}
+.project-panel{margin:0 0 2rem;padding:clamp(1rem,3vw,1.75rem);border:1px solid #aab8cb;border-radius:14px;background:#fff}
+#calculator{margin-top:1.25rem;margin-bottom:0}
+.project-panel p,.bid-section>p{line-height:1.55}
+.project-panel label{display:block;font-weight:700;margin:1rem 0 .35rem}
+.project-panel input,.project-panel textarea{display:block;width:100%;max-width:42rem;margin:.35rem 0 .75rem;padding:.65rem .75rem;min-height:44px;border:1px solid #697c96;border-radius:6px;color:#11203b;background:#fff;font:inherit}
+.project-panel button{min-height:44px;border:1px solid #91712f;cursor:pointer;font:inherit;font-weight:700}
+.project-panel button[disabled]{opacity:.65;cursor:wait}
+.project-panel :focus-visible{outline:3px solid #8a621c;outline-offset:3px}
+.project-list{padding:0;list-style:none}
+.project-list li{overflow-wrap:anywhere;padding:1rem 0;border-top:1px solid #aab8cb}
+.project-list h3,.project-list p{margin:.35rem 0}
+
+.project-panel input.project-confirm{display:inline-block;width:1.15rem;min-height:1.15rem;margin:0 .25rem;vertical-align:middle}.project-panel label[hidden]{display:none}

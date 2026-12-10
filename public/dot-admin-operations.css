@@ -1,0 +1,56 @@
+:root{color-scheme:dark;--navy:#071a35;--panel:#102745;--gold:#f3cf74;--silver:#c8d5e8;--white:#f7f9fe;--outline:#657c9d;--warning:#ffc876;--good:#a3ebc4}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--navy);color:var(--white);font:1rem/1.55 system-ui,sans-serif;margin:0}
+a{color:var(--gold)}
+p{margin:.5rem 0}
+:focus-visible{outline:3px solid var(--gold);outline-offset:4px}
+.mast{max-width:76rem;margin:auto;padding:1rem clamp(1rem,4vw,2.75rem);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem}
+.brand{display:flex;gap:.75rem;align-items:center;font-weight:750;text-decoration:none;color:var(--white)}
+.brand img{border:2px solid var(--gold);object-fit:cover}
+.page{max-width:76rem;margin:auto;padding:0 clamp(1rem,4vw,2.75rem) 2rem}
+.hero,.card{padding:clamp(1rem,3vw,1.75rem);border:1px solid var(--outline);border-radius:.9rem;background:var(--panel);min-width:0}
+.hero{background:linear-gradient(135deg,#183960,var(--navy));border-color:#9b8253}
+h1,h2,h3,h4{line-height:1.18;margin:.15rem 0 .65rem}
+h1{font-size:clamp(1.85rem,5vw,3.35rem)}
+h2{font-size:clamp(1.35rem,3vw,1.85rem)}
+h3{font-size:1.18rem}
+h4{font-size:1.05rem}
+.eyebrow{color:var(--gold);text-transform:uppercase;font-size:.83rem;font-weight:750;letter-spacing:.08em}
+.notice{min-height:1.55em;color:var(--silver)}
+.controls{display:flex;flex-wrap:wrap;align-items:start;gap:.55rem}
+.button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;max-width:100%;background:var(--gold);color:var(--navy);padding:.55rem .9rem;border:1px solid var(--gold);border-radius:.5rem;font:inherit;font-weight:700;text-decoration:none;text-align:center;cursor:pointer;overflow-wrap:anywhere}
+.button.secondary{color:var(--gold);background:transparent}
+.button.reject{border-color:#ffb6b2;color:#ffb6b2;background:transparent}
+.button:disabled{opacity:.62;cursor:not-allowed}
+#workspace>.card,.review-grid{margin-top:1rem}
+.review-grid{display:grid;gap:1rem;grid-template-columns:minmax(15rem,1fr) minmax(0,2fr)}
+.package-grid,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.7rem;margin:.65rem 0}
+.metrics>div,.package,.assessment{border:1px solid var(--outline);border-radius:.65rem;padding:.8rem;background:#0b203d;min-width:0}
+.metrics dt,.facts dt{color:var(--silver);font-weight:700}
+.metrics dd,.facts dd{margin:0;overflow-wrap:anywhere}
+.metrics dd{font-size:1.18rem;font-weight:750}
+.package p,.issue,.record,.preline{overflow-wrap:anywhere}
+.package strong{color:var(--gold)}
+#issues:not(:empty){margin:.8rem 0}
+.issue{margin:.45rem 0;padding:.55rem .75rem;border-left:3px solid var(--warning);background:#392b20}
+.jobs{list-style:none;padding:0;margin:0}
+.jobs li+li{margin-top:.5rem}
+.job-choice{width:100%;display:block;text-align:left;min-height:46px;border:1px solid var(--outline);background:#0b203d;color:var(--white);font:inherit;font-weight:700;padding:.7rem;border-radius:.55rem;cursor:pointer;overflow-wrap:anywhere}
+.job-choice[aria-current=true]{border-color:var(--gold);box-shadow:inset 3px 0 var(--gold)}
+.job-choice small{display:block;color:var(--silver);font-weight:500;font-size:.90rem;line-height:1.35}
+.facts{display:grid;gap:.5rem .9rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
+.facts>div{min-width:0}
+.preline{white-space:pre-wrap}
+.record{border-top:1px solid var(--outline);padding:.7rem 0}
+.assessment{margin:1rem 0}
+.list{margin:.4rem 0 .8rem;padding-inline-start:1.3rem;overflow-wrap:anywhere}
+.assessment .decision{color:var(--gold);font-weight:750}
+label{display:block;font-weight:700;margin-bottom:.25rem}
+textarea{display:block;width:100%;min-height:6rem;background:var(--navy);color:var(--white);border:1px solid var(--silver);border-radius:.5rem;padding:.7rem;font:inherit;resize:vertical}
+.action-help{color:var(--silver)}
+footer{color:var(--white);border-top:1px solid var(--outline);padding:1rem clamp(1rem,4vw,2.75rem);max-width:76rem;margin:auto}
+@media (max-width:48rem){.review-grid{grid-template-columns:minmax(0,1fr)}}
+
+.fold{margin-top:.75rem;border:1px solid var(--outline);border-radius:.65rem;padding:0 .75rem}
+.fold summary{min-height:44px;align-content:center;font-weight:750;color:var(--gold);cursor:pointer}

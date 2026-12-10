@@ -6,7 +6,7 @@
   const label = {
     cancel: 'Request cancellation', resubscribe: 'Resubscribe', buyCredits: 'Buy additional credits'
   };
-  const roles = new Set(['customer','contractor','professional']);
+  const roles = new Set(['customer','contractor','professional','bids','business-management']);
   const requestedRole=new URLSearchParams(location.search).get('role');
   if(roles.has(requestedRole))role.value=requestedRole;
   const unknown = 'Not verified';
@@ -82,6 +82,7 @@
   async function actionFor(memberId, action, button, feedback, currentEpoch) {
     if (!auth || epoch !== currentEpoch) return;
     if (action === 'cancel' && !window.confirm('Request cancellation for this membership? Review the membership details before continuing.')) return;
+    if (action === 'resubscribe' && !window.confirm('Start replacement checkout for this membership? Review the price and terms at PayPal before approving.')) return;
     const move = JSON.stringify([memberId,action]);
     const requestId = pending.get(move) || crypto.randomUUID();
     pending.set(move,requestId);
@@ -100,6 +101,14 @@
       }
       const data = await res.json();
       if (epoch !== currentEpoch) return;
+      if (action === 'resubscribe' && data?.state === 'checkout_required') {
+        const checkout = new URL(data.checkoutUrl);
+        if (checkout.origin !== 'https://www.paypal.com' || checkout.username || checkout.password) throw new Error('Unverified checkout');
+        const link = el('a','Continue to PayPal');
+        link.href = checkout.href; link.rel = 'noreferrer';
+        feedback.textContent = 'Replacement checkout is available. No payment is confirmed. ';
+        feedback.append(link); return;
+      }
       if (!['accepted','confirmation_required'].includes(data?.state)) throw new Error('Unrecognized response');
       feedback.textContent = data.state === 'accepted'
         ? 'The request was accepted. This does not confirm any change or charge.'

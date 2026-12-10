@@ -16,11 +16,16 @@ const rows=async stmt=>(await stmt.all())?.results??[];
 
 async function member(request,env){
  const role=request.headers.get('x-membership-role'),key=request.headers.get('x-membership-key')||'';
- if(!keyfmt.test(key)||!['customer','professional','contractor'].includes(role))return null;
+ if(!keyfmt.test(key)||!['customer','professional','contractor','bids','business-management'].includes(role))return null;
  if(role==='customer'){
    const alias=new Request(request.url,{headers:{'x-customer-account':key}});
    const row=await lookupDotCustomer(alias,env);
    return row?.id?{role,id:row.id}:null;
+ }
+ if(['bids','business-management'].includes(role)){
+  if(env.SPC2_SERVICE_SUBJECT_BILLING!=='1'||env.DOT_SERVICE_PURCHASER_IDENTITY!=='1')return null;
+  const record=await env.DB.prepare("SELECT id FROM dot_service_purchasers WHERE role=? AND key_hash=? AND state='approved'").bind(role,await hex(key)).first();
+  return record?.id?{role,id:record.id}:null;
  }
  const sql=role==='contractor'?'SELECT id FROM dot_contractor_profiles WHERE key_hash=?':'SELECT id FROM spc2_applications WHERE access_hash=?';
  // Authentication is independent from billing: canceled members keep read-only access to their own records.
@@ -61,7 +66,8 @@ async function readLedger(db,m,at){
 }
 function subjectCancellationEnabled(env,m,handler){
  return typeof handler==='function'&&env.SPC2_SUBJECT_BILLING==='1'&&env.SPC2_BILLING_LIFECYCLE==='1'&&
-  (m.subject_role==='customer'&&m.package_key==='customer-membership'||
+  (env.SPC2_SERVICE_SUBJECT_BILLING==='1'&&(m.subject_role==='bids'&&['bids-monitor','bids-managed','bids-executive'].includes(m.package_key)||m.subject_role==='business-management'&&m.package_key==='business-management-premium')||
+   m.subject_role==='customer'&&m.package_key==='customer-membership'||
    m.subject_role==='contractor'&&Object.hasOwn(CONTRACTOR_PACKAGES,m.package_key));
 }
 function available(env,m,creditCycle,handler){
@@ -129,7 +135,7 @@ async function relayAction(request,env,m,url,handler){
  if(!permitted[body.action])return fail('This action is not available for this membership.',409);
  if(body.action==='cancel'&&subjectCancellationEnabled(env,m,handler)){
   const key=request.headers.get('x-membership-key');
-  const header=m.subject_role==='customer'?'x-customer-account':'x-contractor-key';
+  const header=m.subject_role==='customer'?'x-customer-account':m.subject_role==='contractor'?'x-contractor-key':'x-service-purchaser-key';
   const result=await handler(new Request(new URL('/api/membership/cancel',url),{method:'POST',
    headers:{origin:url.origin,'content-type':'application/json',[header]:key},
    body:JSON.stringify({packageKey:m.package_key,confirm:true})}),env);

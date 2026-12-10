@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS spc2_subject_billing_enrollments (
  created_at INTEGER NOT NULL,
  UNIQUE(subject_role,subject_id,package_key),
  CHECK((subject_role='customer' AND package_key='customer-membership') OR
-  (subject_role='contractor' AND package_key IN ('contractor-contractor1','contractor-contractor2','contractor-contractor3')))
+  (subject_role='contractor' AND package_key IN ('contractor-contractor1','contractor-contractor2','contractor-contractor3')) OR
+  (subject_role='bids' AND package_key IN ('bids-monitor','bids-managed','bids-executive')) OR
+  (subject_role='business-management' AND package_key='business-management-premium'))
 );
 CREATE TABLE IF NOT EXISTS spc2_subject_billing_subscriptions (
  subscription_id TEXT PRIMARY KEY,

@@ -11,7 +11,7 @@ if(process.argv.length!==3)throw Error('Usage: node scripts/rehearse-cloudflare-
 const catalog=JSON.parse(readFileSync(resolve(process.argv[2]),'utf8'));
 const db=new DatabaseSync(':memory:');
 const ordered=['dot-customer','dot-customer-entitlements','dot-contractor','dot-membership-center',
- 'spc2-billing-bindings','spc2-subject-billing','spc2-subject-entitlements','dot-job-screening',
+ 'spc2-billing-bindings','spc2-subject-billing','spc2-subject-entitlements','spc2-subject-renewal','dot-job-screening',
  'dot-division-selection','dot-estimate-feedback','dot-division-estimate-feedback','dot-operational-policy',
  'dot-per-project-schema','dot-business-management-schema','dot-daily-operations-schema','dot-service-purchaser',
  'spc2-master-records','spc2-owner-notifications'];

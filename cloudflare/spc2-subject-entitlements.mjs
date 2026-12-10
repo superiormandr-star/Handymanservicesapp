@@ -4,6 +4,10 @@ const terms=Object.freeze({
  "contractor-contractor1": ["contractor","Contractor 1",95000,"site_b"],
  "contractor-contractor2": ["contractor","Contractor 2",350000,"site_b"],
  "contractor-contractor3": ["contractor","Contractor 3",1000000,"site_b"],
+ "bids-monitor":["bids","Opportunity Monitor",39900,"unknown"],
+ "bids-managed":["bids","Managed Bid Desk",100000,"unknown"],
+ "bids-executive":["bids","Executive Bid Desk",175000,"unknown"],
+ "business-management-premium":["business-management","Business Management Package",700000,"unknown"],
 });
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const statuses=new Set(["active","canceled","past_due","expired","pending","suspended"]);
@@ -39,6 +43,8 @@ export function prepareSubjectEntitlementProjection(db,{binding,verified,cycle})
  AND dot_member_subscriptions.package_key=excluded.package_key AND excluded.verified_at>=dot_member_subscriptions.verified_at`,
  membershipId,subjectRole,subjectId,packageKey,pkg[1],pkg[2],status,next,end,verifiedAt,pkg[3],
  subjectRole==="customer"?'["One membership covers Construction and Automotive"]':'[]',retain?1:0,membershipId,subjectRole,subjectId,packageKey,end)];
+ // Verified subscription history is not authorization to deliver a service.
+ if(subjectRole==="bids"||subjectRole==="business-management")return statements;
  const contractor=subjectRole==="contractor";
  const prefix="spc2-paid:"+membershipId+":";
  if(!canUsePrior || (!activate&&!(end>verifiedAt))){

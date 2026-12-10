@@ -11,15 +11,41 @@ const deps=createRequire(resolve(process.env.SPC2_VERIFY_TOOLCHAIN||root,'packag
 const {Miniflare,convertV4MiniflareOptions}=deps('miniflare');
 const {build}=deps('esbuild');
 const siteB=process.argv.includes('--site-b');
-const accountHeader=siteB?'x-contractor-key':'x-customer-account',role=siteB?'contractor':'customer',packageKey=siteB?'contractor-contractor1':'customer-membership',
- amount=siteB?'950.00':'9.99',minor=siteB?95000:999,table=siteB?'dot_contractor_entitlements':'dot_customer_entitlements',
- plan=siteB?'P-78M36146NG2271604NMNCSAQ':'P-25E59704933434212NMNB4YI',paidAt=Date.now()-15000;
+const services={
+ 'bids-monitor':['bids','399.00','P-9V975024UU785202JNMKIZ7I'],
+ 'bids-managed':['bids','1000.00','P-45S29523112656828NMKI3CY'],
+ 'bids-executive':['bids','1750.00','P-2HH129736A541025CNMKIX4A'],
+ 'business-management-premium':['business-management','7000.00','P-7DS43719F4730753VNMNCV4Q']
+};
+const professionals={
+ 'construction-essential':['39.00','P-8HA54058MH7212436NL5EX3Q'],
+ 'construction-professional':['80.00','P-1VM79900PL768641SNL5E7KA'],
+ 'construction-elite':['149.00','P-1JG93932CP734950ANL5F2DI'],
+ 'automotive-essential':['25.00','P-2K759018XE8664423NL5GR2I'],
+ 'automotive-professional':['60.00','P-38662930HA324233RNL5GVMI'],
+ 'automotive-elite':['100.00','P-8WL58047SB8224218NL5GUEI'],
+};
+const siteOptions={
+ 'contractor-contractor1':['950.00','P-78M36146NG2271604NMNCSAQ'],
+ 'contractor-contractor2':['3500.00','P-7XH35912YY1385600NMNCS4A'],
+ 'contractor-contractor3':['10000.00','P-0U451166VU196642YNMNCTWA'],
+};
+const selected=process.argv.find(x=>x.startsWith('--package='))?.slice(10);
+if(selected&&![services,professionals,siteOptions].some(o=>Object.hasOwn(o,selected)))throw Error('Unknown fixture package');
+const service=Object.hasOwn(services,selected)?services[selected]:null;
+const professional=Object.hasOwn(professionals,selected)?professionals[selected]:null;
+const siteOption=Object.hasOwn(siteOptions,selected)?siteOptions[selected]:siteB?siteOptions['contractor-contractor1']:null;
+const accountHeader=service?'x-service-purchaser-key':professional?'x-membership-key':siteOption?'x-contractor-key':'x-customer-account';
+const role=service?service[0]:professional?'professional':siteOption?'contractor':'customer',packageKey=selected??(siteB?'contractor-contractor1':'customer-membership');
+const amount=service?service[1]:(professional??siteOption)?.[0]??'9.99',minor=Math.round(Number(amount)*100);
+const table=service||professional?'dot_member_subscriptions':siteOption?'dot_contractor_entitlements':'dot_customer_entitlements';
+const plan=service?service[2]:(professional??siteOption)?.[1]??'P-25E59704933434212NMNB4YI',paidAt=Date.now()-15000;
 const paid=new Date(paidAt).toISOString(),end=new Date(paidAt+30*86400000).toISOString(),id='I-TESTCUSTOMER';
-const customer=crypto.randomUUID(),key='cd'.repeat(32),subscription={id,plan_id:plan,status:'APPROVAL_PENDING',links:[{rel:'approve',href:'https://www.paypal.com/fixture-approval'}]};
+let customer=crypto.randomUUID(),key='cd'.repeat(32);const subscription={id,plan_id:plan,status:'APPROVAL_PENDING',links:[{rel:'approve',href:'https://www.paypal.com/fixture-approval'}]};
 let authentic=true,mismatch=true,calls=[];
 const script=(await build({entryPoints:[root+'/cloudflare/worker.mjs'],bundle:true,write:false,platform:'browser',conditions:['workerd','browser'],format:'esm',target:'es2022'})).outputFiles[0].text;
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixture',modules:true,script,compatibilityDate:'2026-11-19',
- d1Databases:['DB'],bindings:{SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_CONTRACTOR_APPROVED_TERMS:'1',
+ d1Databases:['DB'],bindings:{SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_CONTRACTOR_APPROVED_TERMS:'1',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
    DOT_CUSTOMER_JOB_KEY_SECRET:'a4'.repeat(32),PAYPAL_CLIENT_ID:'fake',PAYPAL_CLIENT_SECRET:'fake',PAYPAL_WEBHOOK_ID:'fake',PAYPAL_ENVIRONMENT:'live'},
  outboundService:async req=>{
   const u=new URL(req.url);
@@ -36,7 +62,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixtur
 }]}));
 try{
  const base=(await mf.ready).origin,db=await mf.getD1Database('DB','payment-fixture');
- const schema=['schema','membership-schema','dot-customer','dot-customer-entitlements','dot-contractor','dot-membership-center','spc2-billing-bindings','spc2-subject-billing','spc2-subject-entitlements'];
+ const schema=['schema','membership-schema','dot-customer','dot-customer-entitlements','dot-contractor','dot-membership-center','spc2-billing-bindings','spc2-subject-billing','spc2-subject-entitlements','dot-service-purchaser'];
  const split=String.raw`import sqlite3,json,sys
 from pathlib import Path
 statements=[]
@@ -50,39 +76,49 @@ print(json.dumps(statements))`;
  const parts=JSON.parse(execFileSync('python3',['-c',split,...schema.map(n=>root+'/cloudflare/'+n+'.sql')],{encoding:'utf8'}));
  for(const s of parts)await db.prepare(s).run();
  const hash=createHash('sha256').update(key).digest('hex');
- if(siteB)await db.prepare("INSERT INTO dot_contractor_profiles(id,key_hash,business,email,license_no,review_state,license_until,license_scopes,created_at) VALUES(?,?,?,?,?,'approved',?,?,?)").bind(customer,hash,'Synthetic contractor','contractor@example.invalid','FIXTURE-B',Math.floor(Date.now()/1000)+86400,JSON.stringify(['B']),Math.floor(paidAt/1000)).run();
- else await db.prepare('INSERT INTO spc2_customer_accounts VALUES(?,?,?,?)').bind(customer,'Synthetic customer',hash,paid).run();
+ if(service){
+  await db.prepare("INSERT INTO dot_service_purchasers(id,key_hash,role,package_key,business,state,invited_at,expires_at,changed_at) VALUES(?,?,?,?,?,'invited',?,?,?)")
+   .bind(customer,hash,role,packageKey,'Synthetic service purchaser',paidAt,paidAt+86400000,paidAt).run();
+  await db.prepare("UPDATE dot_service_purchasers SET state='submitted',requested_scope='Synthetic scoped request',version=2 WHERE id=?").bind(customer).run();
+  await db.prepare("UPDATE dot_service_purchasers SET state='approved',version=3 WHERE id=?").bind(customer).run();
+ }else if(siteOption)await db.prepare("INSERT INTO dot_contractor_profiles(id,key_hash,business,email,license_no,review_state,license_until,license_scopes,created_at) VALUES(?,?,?,?,?,'approved',?,?,?)").bind(customer,hash,'Synthetic contractor','contractor@example.invalid','FIXTURE-B',Math.floor(Date.now()/1000)+86400,JSON.stringify(['B']),Math.floor(paidAt/1000)).run();
+ else if(!professional)await db.prepare('INSERT INTO spc2_customer_accounts VALUES(?,?,?,?)').bind(customer,'Synthetic customer',hash,paid).run();
  const row=sql=>db.prepare(sql).first();
  const post=(path,payload,headers={})=>fetch(base+path,{method:'POST',headers:{origin:base,'content-type':'application/json',...headers},body:JSON.stringify(payload)});
- const checkout=headers=>post('/api/membership-checkout',{packageKey},headers);
+ if(professional){
+  const [industry,membership]=packageKey.split('-');
+  const r=await post('/api/join',{industry,membership,business:'Synthetic professional',city:'Fontana',email:'pro@example.invalid',services:'Fixture services',coverageMode:'cities',coverageAreas:'Fontana'});
+  assert.equal(r.status,201,await r.clone().text());const body=await r.json();customer=body.requestId;key=body.accessKey;
+ }
+ const checkout=headers=>post('/api/membership-checkout',professional?{requestId:customer,accessKey:headers[accountHeader]}:{packageKey},headers);
  assert.equal((await checkout({})).status,401);assert.equal(calls.length,0);
  const mismatched=await checkout({[accountHeader]:key}); assert.equal(mismatched.status,409,JSON.stringify({body:await mismatched.clone().text(),calls}));
  assert.equal((await row('SELECT count(*) n FROM spc2_subject_billing_subscriptions')).n,0);
  mismatch=false;
  const good=await checkout({[accountHeader]:key});assert.equal(good.status,200,await good.clone().text());
  assert.equal((await good.json()).checkoutUrl,'https://www.paypal.com/fixture-approval');
- assert.equal((await row(`SELECT count(*) n FROM ${table}`)).n,0);
+ assert.equal((await row(`SELECT count(*) n FROM ${table} WHERE status='active'`)).n,0);
  const paidJob=industry=>post('/api/jobs',{industry,title:'Synthetic project request',description:'Please prepare a private scope for this fictional project.',city:'Fontana',category:'fixture',name:'Synthetic customer',email:'fixture@example.invalid',bidLimit:3,consent:true,rulesAccepted:true,laborCents:30000,jobComplexity:'non-basic',materialsSource:'professional'},{[accountHeader]:key});
- if(!siteB){assert.equal((await paidJob('construction')).status,402);assert.equal((await paidJob('automotive')).status,402);}
+ if(!siteOption&&!service&&!professional){assert.equal((await paidJob('construction')).status,402);assert.equal((await paidJob('automotive')).status,402);}
  const signed={'paypal-transmission-id':'fixture','paypal-transmission-time':'fixture','paypal-transmission-sig':'fixture','paypal-auth-algo':'fixture','paypal-cert-url':'https://api.paypal.com/fixture'};
  const notify=(eventId,event_type,offset=0,total=amount)=>post('/api/paypal/webhook',{id:eventId,event_type,create_time:new Date(Date.now()+offset).toISOString(),resource:event_type==='PAYMENT.SALE.COMPLETED'?{billing_agreement_id:id,id:'SALE-CUSTOMER1',state:'completed',create_time:paid,amount:{total,currency:'USD'}}:{id,billing_agreement_id:id}},signed);
  subscription.status='ACTIVE';subscription.billing_info={last_payment:{time:paid,amount:{value:amount,currency_code:'USD'}},next_billing_time:end};
  assert.equal((await notify('activated','BILLING.SUBSCRIPTION.ACTIVATED',-3000)).status,200);
- assert.equal((await row(`SELECT count(*) n FROM ${table}`)).n,0,'active alone grants nothing');
+ assert.equal((await row(`SELECT count(*) n FROM ${table} WHERE status='active'`)).n,0,'active alone grants nothing');
  authentic=false;assert.equal((await notify('invalid','PAYMENT.SALE.COMPLETED',-2000)).status,403);authentic=true;
  assert.equal((await notify('wrongamount','PAYMENT.SALE.COMPLETED',-2000,'9.98')).status,503);
  const responses=await Promise.all([notify('paid','PAYMENT.SALE.COMPLETED'),notify('paid','PAYMENT.SALE.COMPLETED')]);
  for(const r of responses)assert.equal(r.status,200,await r.clone().text());
  assert.equal((await row(`SELECT count(*) n FROM ${table} WHERE status='active'`)).n,1);
  assert.equal((await row(`SELECT count(*) n FROM dot_member_billing_records WHERE amount_cents=${minor}`)).n,1);
- if(!siteB){
+ if(!siteOption&&!service&&!professional){
   for(const industry of ['construction','automotive']){const project=await paidJob(industry);assert.equal(project.status,201,await project.clone().text());}
  }
  const dashboard=await fetch(base+'/api/membership-center',{headers:{'x-membership-role':role,'x-membership-key':key}});
  assert.equal(dashboard.status,200,await dashboard.clone().text());
  const membership=(await dashboard.json()).memberships[0];
  assert.equal(membership.paidThroughAt,new Date(Math.floor(Date.parse(end)/1000)*1000).toISOString());
- assert.equal(membership.actions.cancel,true);
+ assert.equal(membership.actions.cancel,!professional);
 
  if(siteB){
   const prefix='/api/dot/contractor/board/'+packageKey,headers={[accountHeader]:key};
@@ -105,20 +141,21 @@ print(json.dumps(statements))`;
   assert.equal((await post(prefix+'/'+ids[7]+'/estimates',estimate,headers)).status,409);
   assert.equal((await row('SELECT count(*) n FROM dot_contractor_estimates')).n,7);
  }
- const cancel=header=>post('/api/membership/cancel',{packageKey,confirm:true},header);
+ const cancel=header=>post('/api/membership/cancel',professional?{requestId:customer,confirm:true}:{packageKey,confirm:true},header);
  assert.equal((await cancel({[accountHeader]:'ab'.repeat(32)})).status,404);
  assert.equal((await cancel({[accountHeader]:key,origin:'https://unauthorized.invalid'})).status,403);
  const cancellationPath='/api/membership-center/'+membership.id+'/actions';
  const cancelFromCenter=(token=key,origin=base)=>post(cancellationPath,{action:'cancel',requestId:crypto.randomUUID()},{'x-membership-role':role,'x-membership-key':token,origin});
  assert.equal((await cancelFromCenter('ab'.repeat(32))).status,401);
  assert.equal((await cancelFromCenter(key,'https://unauthorized.invalid')).status,403);
- const can=await cancelFromCenter();assert.equal(can.status,202,await can.clone().text());
- assert.equal((await can.json()).state,'accepted');
+ const can=professional?await cancel({[accountHeader]:key}):await cancelFromCenter();
+ assert.equal(can.status,professional?200:202,await can.clone().text());
+ if(!professional)assert.equal((await can.json()).state,'accepted');
  assert.equal((await notify('cancelled','BILLING.SUBSCRIPTION.CANCELLED',500)).status,200);
- assert.equal((await row(`SELECT status FROM ${table}`)).status,'active','known paid-through preserved after cancellation');
+ assert.equal((await row(`SELECT status FROM ${table}`)).status,service||professional?'canceled':'active','known paid-through preserved after cancellation');
  const refund=await notify('refund','PAYMENT.SALE.REFUNDED',-8000);assert.equal(refund.status,200,await refund.clone().text());
- assert.equal((await row(`SELECT status FROM ${table}`)).status,'revoked');
- if(!siteB){assert.equal((await paidJob('construction')).status,402);assert.equal((await paidJob('automotive')).status,402);}
+ assert.equal((await row(`SELECT status FROM ${table}`)).status,service||professional?'suspended':'revoked');
+ if(!siteOption&&!service&&!professional){assert.equal((await paidJob('construction')).status,402);assert.equal((await paidJob('automotive')).status,402);}
  subscription.status='ACTIVE';
  const retry=await notify('late-sale','PAYMENT.SALE.COMPLETED',2000);assert.equal((await retry.json()).activation,'unchanged');
  console.log(role+' Workerd + D1: gated ownership, provider re-fetch, no unpaid activation, exact amount/signature, duplicate race, billing history, expiry units, cancellation paid-through, refund revocation and late replay verified.');

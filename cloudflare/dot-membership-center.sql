@@ -2,7 +2,7 @@
 -- Never derive entitlement from successful checkout UI or an unverified provider callback.
 CREATE TABLE IF NOT EXISTS dot_member_subscriptions (
  id TEXT PRIMARY KEY,
- subject_role TEXT NOT NULL CHECK(subject_role IN ('customer','contractor','professional')),
+ subject_role TEXT NOT NULL CHECK(subject_role IN ('customer','contractor','professional','bids','business-management')),
  subject_id TEXT NOT NULL,
  package_key TEXT NOT NULL,
  package_label TEXT NOT NULL,

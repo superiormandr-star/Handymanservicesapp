@@ -1,3 +1,4 @@
+import {resolveDotServicePurchaser} from './dot-service-purchaser.mjs';
 // Standalone adapter. No provider calls, entitlement writes, routes, or secrets.
 // Public callers must not supply the provider arguments or choose a local subject ID.
 const packages = Object.freeze({
@@ -5,6 +6,10 @@ const packages = Object.freeze({
  'contractor-contractor1': { role:'contractor', header:'x-contractor-key', rank:1 },
  'contractor-contractor2': { role:'contractor', header:'x-contractor-key', rank:2 },
  'contractor-contractor3': { role:'contractor', header:'x-contractor-key', rank:3 },
+ 'bids-monitor': { role:'bids', header:'x-service-purchaser-key', service:true },
+ 'bids-managed': { role:'bids', header:'x-service-purchaser-key', service:true },
+ 'bids-executive': { role:'bids', header:'x-service-purchaser-key', service:true },
+ 'business-management-premium': { role:'business-management', header:'x-service-purchaser-key', service:true },
 });
 const packageFor = key => typeof key === 'string' && Object.hasOwn(packages,key) ? packages[key] : null;
 const token=/^[a-f0-9]{64}$/;
@@ -26,13 +31,27 @@ const higherBound = id => `EXISTS (SELECT 1 FROM spc2_subject_billing_enrollment
 
 export async function enrollBillingSubject({request,env,packageKey,now=Date.now()}={}){
  const policy=packageFor(packageKey);
- if(!policy)return reply('enrollment_authority_unavailable',409);
+ if(!policy||policy.service&&env?.SPC2_SERVICE_SUBJECT_BILLING!=='1')return reply('enrollment_authority_unavailable',409);
  if(request?.method!=='POST'||request.headers.get('origin')!==new URL(request.url).origin)return reply('same_origin_post_required',403);
  const key=request.headers.get(policy.header)||'';
  if(!token.test(key))return reply('subject_authentication_required',401);
  const db=env?.DB;
  if(!db||!nowValid(now))return reply('enrollment_unavailable',503);
  const hash=await digest(key);
+ if(policy.service){
+  const identity=await resolveDotServicePurchaser({request,env,packageKey});
+  if(!identity||identity.subjectRole!==policy.role)return reply('subject_not_eligible',403);
+  await run(db,`INSERT INTO spc2_subject_billing_enrollments (${enrollmentColumns})
+   SELECT ?,?,a.role,a.id,a.package_key,? FROM dot_service_purchasers a
+   WHERE a.id=? AND a.key_hash=? AND a.role=? AND a.package_key=? AND a.state='approved'
+   ON CONFLICT(subject_role,subject_id,package_key) DO NOTHING`,
+   crypto.randomUUID(),crypto.randomUUID(),now,identity.subjectId,hash,policy.role,packageKey);
+  const row=await first(db,`SELECT e.* FROM spc2_subject_billing_enrollments e JOIN dot_service_purchasers a ON a.id=e.subject_id
+   WHERE e.subject_role=? AND e.subject_id=? AND e.package_key=?
+   AND a.role=e.subject_role AND a.package_key=e.package_key AND a.key_hash=? AND a.state='approved'`,
+   policy.role,identity.subjectId,packageKey,hash);
+  return row?{...reply('enrolled',200),enrollment:safeEnrollment(row)}:reply('subject_not_eligible',403);
+ }
  // Job-only and generic application keys do not authenticate these account roles.
  const identity=policy.role==='customer'
    ? await first(db,'SELECT id FROM spc2_customer_accounts WHERE key_hash=?',hash)
@@ -78,11 +97,11 @@ export async function bindCreatedSubjectSubscription({
  const policy=packageFor(enrollment.packageKey), seconds=Math.floor(now/1000);
  // The provider returned the globally unique ID. Bind it only while the enrolled
  // local subject exists, and fail closed if license approval was withdrawn meanwhile.
- const table=policy.role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
- const assurance=policy.role==='customer'?'':` AND (${eligibleLicense})`;
- const authParams=policy.role==='customer'?[]:[seconds];
- const noLower=policy.role==='customer'?'':` AND NOT ${higherBound('e.subject_id')}`;
- const rankParams=policy.role==='customer'?[]:[policy.rank];
+ const table=policy.service?'dot_service_purchasers':policy.role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
+ const assurance=policy.service?" AND state='approved' AND role=e.subject_role AND package_key=e.package_key":policy.role==='contractor'?` AND (${eligibleLicense})`:'';
+ const authParams=policy.role==='contractor'?[seconds]:[];
+ const noLower=policy.role==='contractor'?` AND NOT ${higherBound('e.subject_id')}`:'';
+ const rankParams=policy.role==='contractor'?[policy.rank]:[];
  await run(db,`INSERT INTO spc2_subject_billing_subscriptions (subscription_id,enrollment_id,plan_id,created_at)
  SELECT ?,e.id,?,? FROM spc2_subject_billing_enrollments e
  WHERE e.id=? AND e.membership_id=? AND e.subject_role=? AND e.subject_id=? AND e.package_key=?
@@ -111,10 +130,10 @@ export async function lookupSubjectSubscription({db,subscriptionId,customId,pack
 // contractor license must not keep the owner from cancelling recurring billing.
 export async function lookupOwnedSubjectBillingForCancellation({request,env,packageKey}={}){
  const policy=packageFor(packageKey);
- if(!policy||!env?.DB||request?.method!=='POST'||request.headers.get('origin')!==new URL(request.url).origin)return null;
+ if(!policy||policy.service&&env?.SPC2_SERVICE_SUBJECT_BILLING!=='1'||!env?.DB||request?.method!=='POST'||request.headers.get('origin')!==new URL(request.url).origin)return null;
  const key=request.headers.get(policy.header)||'';
  if(!token.test(key))return null;
- const table=policy.role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
+ const table=policy.service?'dot_service_purchasers':policy.role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
  const r=await first(env.DB,`SELECT e.*,s.subscription_id,s.plan_id
   FROM spc2_subject_billing_subscriptions s JOIN spc2_subject_billing_enrollments e ON e.id=s.enrollment_id
   JOIN ${table} a ON a.id=e.subject_id

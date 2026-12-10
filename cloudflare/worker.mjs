@@ -1,3 +1,5 @@
+import {ownerDailyOperations} from './owner-daily-operations.mjs';
+import {recordDotDailyReport} from './dot-daily-operations.mjs';
 import { opportunityApi, sessionAuthorized } from './opportunity.mjs';
 import { managerApi } from './manager-api.mjs';
 import { restrictedContact } from './manager-leads.mjs';
@@ -316,8 +318,13 @@ async function spc2PublicDirectoryApi(request,env,url){
 // Fail closed until the existing Node.js routes have been ported and tested.
 // Never return fake success for job submissions, payments or membership activation.
 export default {
+  async scheduled(event,env,ctx) {
+    if(env.DOT_DAILY_OPERATIONS_ENABLED==='1')ctx.waitUntil(recordDotDailyReport(env,{now:new Date(event.scheduledTime)}));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (/^\/api\/manager\/personal(?:\/|$)/.test(url.pathname))return spc2Error('This action is no longer available here.',404);
+    { const result=await ownerDailyOperations(request,env,url);if(result)return result; }
     if (url.pathname === '/api/admin/business-manager') return managerBridge(request,env,url);
     if (url.pathname.startsWith('/api/manager/')) return managerApi(request,env);
     if (['/opportunity/manager','/opportunity/manager/'].includes(url.pathname) && ['GET','HEAD'].includes(request.method)) {

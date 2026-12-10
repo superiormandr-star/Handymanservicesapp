@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import worker from '../cloudflare/worker.mjs';
+const origin='https://fixture.invalid';
+const secret='synthetic-owner-fixture-do-not-use'.repeat(2);
+const token='ab'.repeat(32);
+const hash=s=>createHash('sha256').update(s).digest('hex');
+test('daily owner report and HTML respect existing session, same origin, expiry and Personal retirement',async(t)=>{
+ const raw=new DatabaseSync(':memory:');t.after(()=>raw.close());
+ for(const sql of ['schema','owner-session-schema','dot-daily-operations-schema'])
+  raw.exec(readFileSync(new URL('../cloudflare/'+sql+'.sql',import.meta.url),'utf8'));
+ raw.prepare('INSERT INTO spc2_owner_sessions VALUES(?,?,?)').run(hash(token),hash('spc2-session-generation:'+secret),Math.floor(Date.now()/1000)+1800);
+ const DB={prepare(sql){const q=raw.prepare(sql);const bind=(params=[])=>({bind:(...p)=>bind(p),first:async()=>q.get(...params),all:async()=>({success:true,results:q.all(...params)}),run:async()=>({success:true,meta:{changes:Number(q.run(...params).changes)}})});return bind();}};
+ const env={DB,DOT_DAILY_OPERATIONS_ENABLED:'1',OPPORTUNITY_OWNER_TOKEN:secret,ASSETS:{fetch:()=>new Response('Fixture owner report',{headers:{'content-type':'text/html'}})}};
+ const owner={cookie:'__Host-spc2_owner='+token,'x-spc2-session':'1'};
+ const call=(path,{method='GET',headers={},bindings=env}={})=>worker.fetch(new Request(origin+path,{method,headers}),bindings);
+ const route='/api/owner/daily-operations';
+ assert.equal((await call(route)).status,401);
+ assert.equal((await call(route,{headers:{authorization:'Bearer '+secret}})).status,401);
+ assert.equal((await call('/owner-daily-operations.html')).status,303);
+ assert.equal((await call('/owner-daily-operations',{headers:owner})).status,200);
+ assert.equal((await call(route,{headers:owner,bindings:{...env,DOT_DAILY_OPERATIONS_ENABLED:'0'}})).status,404);
+ assert.equal((await call(route,{method:'POST',headers:{...owner,origin:'https://wrong.invalid'}})).status,401);
+ const result=await call(route,{method:'POST',headers:{...owner,origin}});
+ assert.equal(result.status,200,await result.clone().text());
+ const view=await result.json();assert.equal(view.reports.length,1);
+ assert.ok(view.reports[0].unavailableSources.includes('revenue'));
+ const dispatch=[];const scheduledTime=Date.now();
+ await worker.scheduled({scheduledTime},env,{waitUntil:p=>dispatch.push(p)});
+ await Promise.all(dispatch);
+ assert.equal(raw.prepare('SELECT count(*) AS n FROM dot_daily_operations').get().n,1);
+ raw.exec('DELETE FROM spc2_owner_sessions');
+ assert.equal((await call(route,{headers:owner})).status,401);
+ assert.equal((await call('/api/manager/personal/settings')).status,404);
+});

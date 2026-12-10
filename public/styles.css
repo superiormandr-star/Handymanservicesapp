@@ -703,3 +703,19 @@ html,body{max-width:100%;overflow-x:clip}
 .customer-bid-card .estimate-guidelines{margin:.75rem 0;padding:.65rem .8rem;border:1px solid #dbe3ea;border-left:3px solid #d1ad55;border-radius:8px;background:#f4f7fa;color:#18324a;font-size:.9rem;line-height:1.48}
 .customer-bid-card .estimate-guidelines p{margin:.2rem 0 .32rem}
 .customer-bid-card .estimate-guidelines a{color:#174d7d;text-decoration:underline;text-underline-offset:2px}
+
+/* Public network footer: approved navy, gold and silver. */
+.proconnect-branding > footer{background:var(--navy);color:#d6dde6;border-top-color:var(--orange)}
+.proconnect-branding > footer .footer-brand strong,
+.proconnect-branding > footer .footer-grid b{color:var(--orange2)}
+.proconnect-branding > footer .footer-grid p,
+.proconnect-branding > footer .footer-grid a,
+.proconnect-branding > footer .footer-grid span,
+.proconnect-branding > footer .footer-grid>div:not(:first-child),
+.proconnect-branding > footer .footer-bottom,
+.proconnect-branding > footer .footer-bottom a,
+.proconnect-branding > footer .footer-legal a{color:#f6f8fb}
+.proconnect-branding > footer .footer-bottom{border-top-color:#9eafc7}
+.proconnect-branding > footer a:hover{color:var(--orange2)}
+.proconnect-branding > footer #install-app{background:var(--orange);border-color:var(--orange2);color:var(--navy)}
+.proconnect-branding > footer #install-app:hover{background:var(--orange2)}

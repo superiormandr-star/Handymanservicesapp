@@ -102,7 +102,7 @@ async function download(path) {
 }
 
 const pages = {
-  'Overview':overview,'AI Manager':parent=>chat(parent,'business'),'Personal':parent=>chat(parent,'personal'),'Saved leads':leads,'Estimates':estimates,'Invoices':documents,
+  'Overview':overview,'AI Manager':parent=>chat(parent,'business'),'Saved leads':leads,'Estimates':estimates,'Invoices':documents,
   'Materials':materials,'Bids':bids,'Messages':messages,'Appointments':appointments,'Memberships':memberships,
   'Payments':payments,'Administration':administration
 };
@@ -123,7 +123,7 @@ async function show(name) {
   const conciseTabs = name==='AI Manager' && isOwner();
   tabs.classList.toggle('manager-compact-tabs',conciseTabs);
   const pagesAvailable=availablePages();
-  const primary=['Overview','AI Manager','Personal'];
+  const primary=['Overview','AI Manager'];
   for (const item of (conciseTabs ? pagesAvailable.filter(p=>primary.includes(p)) : pagesAvailable)) {
     const tab = button(tabs,item,()=>show(item),true);
     if (name===item) tab.setAttribute('aria-current','page');
@@ -216,6 +216,7 @@ async function overview(parent) {
     record(cards,label,[section.available?String(section.rows.reduce((sum,item)=>sum+Number(item.count??0),0)):'Unavailable']);
   }
   link(parent,'Open opportunity pipeline and confirmed demos','/opportunity');
+  link(parent,'View private daily operations','/owner-daily-operations');
 }
 
 function bindVoice(form,entry,log,send,mode='business') {

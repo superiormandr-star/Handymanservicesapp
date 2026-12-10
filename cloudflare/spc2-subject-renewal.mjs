@@ -131,3 +131,40 @@ export async function lookupSubjectGeneration({db,subscriptionId,customId,packag
  AND ${currentSubjectGenerationPredicate}`,...args,...args).first();
  return generationOf(r)??null;
 }
+
+// New debit/activation cannot be projected if the predecessor has a dispute.
+// A refund on the *current* subscription must still revoke its own access.
+export const exactSubjectGenerationPredicate=`EXISTS(
+ SELECT 1 FROM spc2_subject_subscription_generations g WHERE g.subscription_id=? AND g.custom_id=?
+ AND g.package_key=? AND g.plan_id=? AND ${unambiguous("g")}
+)`;
+export const latestSubjectGenerationPredicate=`EXISTS(
+ SELECT 1 FROM spc2_subject_subscription_generations g WHERE g.subscription_id=? AND g.custom_id=?
+ AND g.package_key=? AND g.plan_id=? AND ${unambiguous("g")}
+ AND NOT EXISTS(SELECT 1 FROM spc2_subject_renewal_claims newer WHERE newer.previous_subscription_id=g.subscription_id)
+)`;
+export const historicalSubjectGenerationPredicate=`EXISTS(
+ SELECT 1 FROM spc2_subject_subscription_generations g WHERE g.subscription_id=? AND g.custom_id=?
+ AND g.package_key=? AND g.plan_id=? AND ${unambiguous("g")}
+ AND EXISTS(SELECT 1 FROM spc2_subject_renewal_claims newer WHERE newer.previous_subscription_id=g.subscription_id)
+)`;
+export const supportsSubjectResubscription=packageKey=>packageKey===cust||contractors.has(packageKey);
+export async function lookupExactSubjectGeneration({db,subscriptionId,customId,packageKey,planId}={}){
+ if(!db||!subRe.test(subscriptionId||"")||!uuid.test(customId||"")||!planRe.test(planId||"")||!supportsSubjectResubscription(packageKey))return null;
+ const params=[subscriptionId,customId,packageKey,planId];
+ const row=await bind(db,`SELECT own.* FROM spc2_subject_subscription_generations own
+ WHERE own.subscription_id=? AND own.custom_id=? AND own.package_key=? AND own.plan_id=?
+ AND ${exactSubjectGenerationPredicate}`,...params,...params).first();
+ return generationOf(row)??null;
+}
+export async function ownedLatestSubjectGeneration({request,env,packageKey}={}){
+ if(!env?.DB||!supportsSubjectResubscription(packageKey)||request?.method!=="POST"||request.headers.get('origin')!==new URL(request.url).origin)return null;
+ const role=packageKey===cust?'customer':'contractor',key=request.headers.get(role==='customer'?'x-customer-account':'x-contractor-key')||'';
+ if(!keyRe.test(key))return null;
+ const table=role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
+ const rows=await bind(env.DB,`SELECT g.* FROM spc2_subject_subscription_generations g JOIN ${table} a ON a.id=g.subject_id
+ WHERE g.subject_role=? AND g.package_key=? AND a.key_hash=? AND ${unambiguous("g")}
+ AND NOT EXISTS(SELECT 1 FROM spc2_subject_renewal_claims c JOIN spc2_subject_renewal_links l ON c.id=l.claim_id
+ WHERE c.previous_subscription_id=g.subscription_id) LIMIT 2`,role,packageKey,await hash(key)).all();
+ return rows?.results?.length===1?generationOf(rows.results[0]):null;
+}

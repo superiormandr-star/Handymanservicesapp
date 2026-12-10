@@ -38,7 +38,7 @@ test('Cloudflare D1 lifecycle dedupes provider races and preserves reversal hold
  sub.custom_id=requestId;
  db.prepare('UPDATE spc2_applications SET paypal_subscription_id=? WHERE id=?').run(sid,requestId);
  const headers={'paypal-transmission-id':'fixture','paypal-transmission-time':'fixture','paypal-transmission-sig':'fixture','paypal-auth-algo':'fixture','paypal-cert-url':'https://api.paypal.com/fixture'};
- const notify=(id,event_type,offset)=>post('/api/paypal/webhook',{id,event_type,create_time:new Date(now+offset).toISOString(),resource:{id:sid,billing_agreement_id:sid}},headers);
+ const notify=(id,event_type,offset)=>post('/api/paypal/webhook',{id,event_type,create_time:new Date(now+offset).toISOString(),resource:event_type==='PAYMENT.SALE.COMPLETED'?{id:'SALE-TEST-123',billing_agreement_id:sid,state:'completed',create_time:sub.billing_info.last_payment.time,amount:{total:'25.00',currency:'USD'}}:{id:sid,billing_agreement_id:sid}},headers);
  const status=async()=>(await worker.fetch(new Request(origin+'/api/membership/status?id='+requestId,{headers:{'x-membership-key':accessKey}}),env)).json();
  assert.equal((await notify('invalid-signature','PAYMENT.SALE.COMPLETED',-7000)).status,403);
  assert.equal((await status()).active,false);signed=true;
@@ -46,9 +46,11 @@ test('Cloudflare D1 lifecycle dedupes provider races and preserves reversal hold
  assert.ok((await Promise.all(race.map(r=>r.json()))).some(v=>v.duplicate));
  assert.equal(db.prepare('SELECT count(*) AS n FROM spc2_membership_webhook_events').get().n,1);
  assert.equal((await status()).active,true);
+ assert.equal((await status()).paidThroughAt,Math.floor(Date.parse(paidThrough)/1000));
+ assert.equal(db.prepare('SELECT count(*) AS n FROM dot_member_billing_records').get().n,1);
  let inactive=(await notify('old-sensitive','BILLING.SUBSCRIPTION.PAYMENT.FAILED',-8000));assert.equal((await inactive.json()).activation,'unchanged');
  assert.equal((await status()).active,true);
- db.prepare('UPDATE dot_member_subscriptions SET paid_through_at=?').run(now-1);
+ db.prepare('UPDATE dot_member_subscriptions SET paid_through_at=?').run(Math.floor(now/1000)-1);
  assert.equal((await status()).active,false);
  await notify('renew','PAYMENT.SALE.COMPLETED',-6000);assert.equal((await status()).active,true);
  await Promise.all([notify('old-refund','PAYMENT.SALE.REFUNDED',-9000),notify('overlap','PAYMENT.SALE.COMPLETED',-5000)]);
@@ -56,6 +58,7 @@ test('Cloudflare D1 lifecycle dedupes provider races and preserves reversal hold
  assert.equal((await status()).status,'suspended');
  assert.equal((await (await notify('later','PAYMENT.SALE.COMPLETED',-4000)).json()).activation,'unchanged');
  assert.equal((await status()).active,false);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM dot_member_billing_records').get().n,1,'provider sale references deduplicate billing');
  assert.equal(db.prepare('SELECT reversal_hold FROM spc2_billing_event_cursors').get().reversal_hold,1);
  assert.ok(delivered>0,'only the synthetic fetch received requests');
 });

@@ -59,9 +59,14 @@ async function readLedger(db,m,at){
  return {included,used,remaining:diff(included,used),purchased,purchasedUsed,purchasedRemaining:diff(purchased,purchasedUsed),renewsAt:iso(period.renews_at),
    usage:usage.map(r=>({at:iso(r.occurred_at),project:r.project_label,projectRef:r.project_ref,quantity:r.quantity,source:r.source}))};
 }
-function available(env,m,creditCycle){
+function subjectCancellationEnabled(env,m,handler){
+ return typeof handler==='function'&&env.SPC2_SUBJECT_BILLING==='1'&&env.SPC2_BILLING_LIFECYCLE==='1'&&
+  (m.subject_role==='customer'&&m.package_key==='customer-membership'||
+   m.subject_role==='contractor'&&Object.hasOwn(CONTRACTOR_PACKAGES,m.package_key));
+}
+function available(env,m,creditCycle,handler){
  const ready=typeof env.MEMBERSHIP_ACTIONS?.fetch==='function';
- return {cancel:ready&&m.allow_cancel===1&&['active','past_due','suspended'].includes(m.status),
+ return {cancel:(subjectCancellationEnabled(env,m,handler)||ready&&m.allow_cancel===1)&&['active','past_due','suspended'].includes(m.status),
    resubscribe:ready&&m.allow_resubscribe===1&&['canceled','expired'].includes(m.status),
    buyCredits:ready&&m.allow_credit_purchase===1&&m.status==='active'&&m.credit_mode==='ledger'&&creditCycle?.purchased!=null};
 }
@@ -93,14 +98,14 @@ async function usageHistory(db,m){
  }
  return null;
 }
-async function projectMembership(env,m,at){
+async function projectMembership(env,m,at,handler){
  const [history,creditCycle,creditUsageHistory]=await Promise.all([
   rows(env.DB.prepare('SELECT id,posted_at,amount_cents,currency,status,receipt_ref FROM dot_member_billing_records WHERE membership_id=? ORDER BY posted_at DESC,id DESC LIMIT 36').bind(m.id)),
   credits(env.DB,m,at),usageHistory(env.DB,m)
  ]);
  return {id:m.id,packageKey:m.package_key,label:m.package_label,monthlyCents:m.monthly_cents,status:m.status,
   nextBillingAt:iso(m.next_billing_at),paidThroughAt:iso(m.paid_through_at),verifiedAt:iso(m.verified_at),benefits:benefits(m),creditMode:m.credit_mode,
-  actions:available(env,m,creditCycle),creditCycle,creditUsageHistory,
+  actions:available(env,m,creditCycle,handler),creditCycle,creditUsageHistory,
   billingHistory:history.map(r=>({at:iso(r.posted_at),amountCents:r.amount_cents,currency:r.currency,status:r.status,
     receiptPath:env.MEMBERSHIP_DOCUMENTS?.fetch&&r.receipt_ref&&uuid.test(r.id)?PREFIX+'/'+m.id+'/receipts/'+r.id:null}))};
 }
@@ -116,12 +121,22 @@ async function actionBody(request){
   return data;
  }catch{return null;}
 }
-async function relayAction(request,env,m,url){
+async function relayAction(request,env,m,url,handler){
  if(request.headers.get('origin')!==url.origin)return fail('Open your dashboard to make a change.',403);
  const body=await actionBody(request);
  if(!body)return fail('Invalid action request.',400);
- const permitted=available(env,m,body.action==='buyCredits'?await credits(env.DB,m,now()):null);
+ const permitted=available(env,m,body.action==='buyCredits'?await credits(env.DB,m,now()):null,handler);
  if(!permitted[body.action])return fail('This action is not available for this membership.',409);
+ if(body.action==='cancel'&&subjectCancellationEnabled(env,m,handler)){
+  const key=request.headers.get('x-membership-key');
+  const header=m.subject_role==='customer'?'x-customer-account':'x-contractor-key';
+  const result=await handler(new Request(new URL('/api/membership/cancel',url),{method:'POST',
+   headers:{origin:url.origin,'content-type':'application/json',[header]:key},
+   body:JSON.stringify({packageKey:m.package_key,confirm:true})}),env);
+  if(result.status===200&&(await result.json())?.status==='cancelled')return json({state:'accepted'},202);
+  if(result.status===202)return fail('Provider confirmation is pending. Check membership status before retrying.',409);
+  return fail('Cancellation was not confirmed through the provider.',result.status>=500?503:409);
+ }
  const receipt=await env.MEMBERSHIP_ACTIONS.fetch(new Request('https://membership-actions.internal/v1/action',{
   method:'POST',headers:{'content-type':'application/json'},
   body:JSON.stringify({membershipId:m.id,packageKey:m.package_key,subjectRole:m.subject_role,subjectId:m.subject_id,...body})
@@ -143,7 +158,7 @@ async function document(env,m,id){
  if(file.status!==200||file.headers.get('content-type')?.split(';')[0]!=='application/pdf'||!file.body)return fail('Receipt unavailable.',503);
  return new Response(file.body,{headers:{...HEADERS,'content-type':'application/pdf','content-disposition':'attachment; filename="membership-receipt.pdf"'}});
 }
-export async function dotMembershipCenterApi(request,env,url=new URL(request.url)){
+export async function dotMembershipCenterApi(request,env,url=new URL(request.url),subjectCancel){
  if(url.pathname!==PREFIX&&!url.pathname.startsWith(PREFIX+'/'))return null;
  if(env.DOT_MEMBERSHIP_CENTER!=='1'||!env.DB)return fail('Membership & Credits Center is not available.',503);
  try{
@@ -152,13 +167,13 @@ export async function dotMembershipCenterApi(request,env,url=new URL(request.url
   if(url.pathname===PREFIX){
     if(request.method!=='GET')return fail('Method not allowed.',405);
     const list=await rows(env.DB.prepare('SELECT * FROM dot_member_subscriptions WHERE subject_role=? AND subject_id=? ORDER BY package_label,id LIMIT 40').bind(identity.role,identity.id));
-    return json({memberships:await Promise.all(list.map(m=>projectMembership(env,m,now())))});
+    return json({memberships:await Promise.all(list.map(m=>projectMembership(env,m,now(),subjectCancel)))});
   }
   const [id,what,billingId,...rest]=url.pathname.slice(PREFIX.length+1).split('/');
   if(rest.length||!uuid.test(id)||!(what==='actions'&&!billingId||what==='receipts'&&uuid.test(billingId||'')))return fail('Not found.',404);
   const m=await env.DB.prepare('SELECT * FROM dot_member_subscriptions WHERE id=? AND subject_role=? AND subject_id=?').bind(id,identity.role,identity.id).first();
   if(!m)return fail('Not found.',404);
-  if(what==='actions'&&request.method==='POST')return await relayAction(request,env,m,url);
+  if(what==='actions'&&request.method==='POST')return await relayAction(request,env,m,url,subjectCancel);
   if(what==='receipts'&&request.method==='GET')return await document(env,m,billingId);
   return fail('Method not allowed.',405);
  }catch{return fail('Verified membership records are temporarily unavailable.',503);}

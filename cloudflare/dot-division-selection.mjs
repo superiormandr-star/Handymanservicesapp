@@ -80,7 +80,7 @@ async function customer(request,env,url,id,action){
    const records=await stmt(db,`SELECT q.id,q.status,d.description,d.amount_cents,a.business
      ${join} WHERE j.id=? AND ${lane} AND ${complete}
      AND ((q.id=? AND q.status='selected') OR (q.status='verified' AND ${paidFilter}))
-     ORDER BY q.verified_at,q.id LIMIT 4`,id,job.selected||'',Date.now()).all();
+     ORDER BY q.verified_at,q.id LIMIT 4`,id,job.selected||'',Math.floor(Date.now()/1000)).all();
    return reply({division:job.division,state:job.status,canAuthorizeFourth:job.status==='open'&&job.bid_limit===3&&job.received===3&&!job.fourth,
      selectedBidId:job.selected||null, estimates:(records.results||[]).filter(r=>safeScope(r.description)).map(r=>({
       id:r.id,scope:r.description,totalCents:r.amount_cents,status:r.status,professional:r.business
@@ -110,7 +110,7 @@ async function customer(request,env,url,id,action){
   AND ${count}<=${cap}
   AND NOT EXISTS(SELECT 1 FROM dot_division_selections s WHERE s.job_id=j.id)
   AND NOT EXISTS(SELECT 1 FROM spc2_bids s WHERE s.job_id=j.id AND s.status='selected')
-  ON CONFLICT(job_id) DO NOTHING`,now(),id,ownership,data.bidId,check.description,Date.now()).run();
+  ON CONFLICT(job_id) DO NOTHING`,now(),id,ownership,data.bidId,check.description,Math.floor(Date.now()/1000)).run();
  if(changed(q))return reply({selected:true});
  const winner=await stmt(db,'SELECT bid_id FROM dot_division_selections WHERE job_id=?',id).first();
  return winner?.bid_id===data.bidId?reply({selected:true}):fail('This estimate is not eligible or another estimate was selected.');

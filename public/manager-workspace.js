@@ -216,6 +216,7 @@ async function overview(parent) {
     record(cards,label,[section.available?String(section.rows.reduce((sum,item)=>sum+Number(item.count??0),0)):'Unavailable']);
   }
   link(parent,'Open opportunity pipeline and confirmed demos','/opportunity');
+  link(parent,'View private daily operations','/owner-daily-operations');
 }
 
 function bindVoice(form,entry,log,send,mode='business') {

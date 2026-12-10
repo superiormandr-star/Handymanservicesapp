@@ -1,3 +1,5 @@
+// Membership read models use epoch seconds. Provider input and event ordering use milliseconds.
+const seconds=value=>Number.isSafeInteger(value)&&value>0?Math.floor(value/1000):null;
 // Trusted server adapter; call only after provider verification.
 export async function prepareBillingProjection(db, applicationId, verified) {
  const binding = await db.prepare("SELECT * FROM spc2_billing_bindings WHERE application_id=?").bind(applicationId).first();
@@ -16,8 +18,8 @@ export async function prepareBillingProjection(db, applicationId, verified) {
  AND dot_member_subscriptions.package_key=excluded.package_key
  AND excluded.verified_at>=dot_member_subscriptions.verified_at`).bind(
  binding.membership_id,binding.subject_role,binding.subject_id,binding.package_key,
- verified.packageLabel,verified.monthlyCents,verified.status,verified.nextBillingAt??null,
- verified.paidThroughAt??null,verified.verifiedAt)];
+ verified.packageLabel,verified.monthlyCents,verified.status,seconds(verified.nextBillingAt),
+ seconds(verified.paidThroughAt),seconds(verified.verifiedAt))];
 }
 
 // Executed after event insertion in the same D1 transaction. changes() admits
@@ -32,4 +34,17 @@ export function prepareBillingEventCursor(db,{subscriptionId,eventId,eventAt,isR
   WHERE spc2_billing_event_cursors.reversal_hold=0
   AND (excluded.reversal_hold=1 OR excluded.provider_event_at>spc2_billing_event_cursors.provider_event_at)`)
   .bind(subscriptionId,eventId,eventAt,isReversal?1:0);
+}
+
+export function prepareVerifiedSaleRecord(db,{subscriptionId,eventId,membershipId,receipt}){
+ // The cursor must identify this accepted sale. The provider transaction ID, not
+ // a delivery ID, deduplicates the payment. No provider document is inferred.
+ return db.prepare(`INSERT INTO dot_member_billing_records
+  (id,membership_id,event_key,posted_at,amount_cents,currency,status,receipt_ref)
+  SELECT ?,?,?,?,?, 'USD','paid',NULL
+  WHERE EXISTS(SELECT 1 FROM spc2_billing_event_cursors
+   WHERE subscription_id=? AND event_id=? AND reversal_hold=0)
+  AND EXISTS(SELECT 1 FROM dot_member_subscriptions WHERE id=?)
+  ON CONFLICT(membership_id,event_key) DO NOTHING`).bind(crypto.randomUUID(),membershipId,'paypal-sale:'+receipt.transactionId,
+   seconds(receipt.atMs),receipt.amountCents,subscriptionId,eventId,membershipId);
 }

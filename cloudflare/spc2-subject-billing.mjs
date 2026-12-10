@@ -106,3 +106,19 @@ export async function lookupSubjectSubscription({db,subscriptionId,customId,pack
  subscriptionId,customId,packageKey,policy.role,planId);
  return result?{...safeEnrollment(result),subscriptionId:result.subscription_id,planId:result.plan_id}:null;
 }
+
+// Account ownership survives loss of eligibility for new purchases. An expired
+// contractor license must not keep the owner from cancelling recurring billing.
+export async function lookupOwnedSubjectBillingForCancellation({request,env,packageKey}={}){
+ const policy=packageFor(packageKey);
+ if(!policy||!env?.DB||request?.method!=='POST'||request.headers.get('origin')!==new URL(request.url).origin)return null;
+ const key=request.headers.get(policy.header)||'';
+ if(!token.test(key))return null;
+ const table=policy.role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
+ const r=await first(env.DB,`SELECT e.*,s.subscription_id,s.plan_id
+  FROM spc2_subject_billing_subscriptions s JOIN spc2_subject_billing_enrollments e ON e.id=s.enrollment_id
+  JOIN ${table} a ON a.id=e.subject_id
+  WHERE e.package_key=? AND e.subject_role=? AND a.key_hash=?`,packageKey,policy.role,await digest(key));
+ if(!r)return null;
+ return lookupSubjectSubscription({db:env.DB,subscriptionId:r.subscription_id,customId:r.id,packageKey,planId:r.plan_id});
+}

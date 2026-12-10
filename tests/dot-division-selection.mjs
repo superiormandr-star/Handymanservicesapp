@@ -43,7 +43,7 @@ async function setup(t){
   db.prepare('INSERT INTO spc2_subscribers(id,email,role,industry) VALUES(?,?,?,?)').run(profile,profile+'@example.test','professional',industry);
   db.prepare('INSERT INTO spc2_billing_bindings VALUES(?,?,?,?,?,?)').run(profile,membership,'professional',profile,pkg,Date.now());
   db.prepare('INSERT INTO dot_member_subscriptions(id,subject_role,subject_id,package_key,package_label,monthly_cents,status,paid_through_at,verified_at,credit_mode) VALUES(?,?,?,?,?,?,?,?,?,?)')
-    .run(membership,'professional',profile,pkg,'Synthetic test record',1,'active',paidThrough,Date.now(),'unknown');
+    .run(membership,'professional',profile,pkg,'Synthetic test record',1,'active',Math.floor(paidThrough/1000),Math.floor(Date.now()/1000),'unknown');
   return {id:profile,headers:{'x-pro-token':raw}};
  }
  function offer(job,pro,industry,scope='Replace hardware and confirm fit.',amount=40000){

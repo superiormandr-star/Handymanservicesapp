@@ -432,7 +432,7 @@ async function spc2MembershipApi(request,env,url){
    if(event.event_type==='PAYMENT.SALE.COMPLETED'&&!cycle)return spc2Error('Paid cycle not confirmed by the provider',503);
    const lifecycle=membershipLifecycle({providerStatus:subscription.status,eventType:event.event_type,paid:!!cycle&&spc2SubscriptionPaid(subscription,plan),priorPaidThrough:Number(prior?.paid_through_at)*1000,nextBillingAt:next,now});
    const log=env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,new Date(now).toISOString());
-   const cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal:reversal});
+   const cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal:reversal,eventType:event.event_type});
    const projection=prepareSubjectEntitlementProjection(env.DB,{binding,verified:{
     status:lifecycle.status,monthlyCents:Math.round(Number(plan.amount)*100),verifiedAt:now,
     nextBillingAt:Number.isFinite(next)?next:null,paidThroughAt:lifecycle.paidThroughAt,
@@ -459,7 +459,7 @@ async function spc2MembershipApi(request,env,url){
    const eventAt=Date.parse(event.create_time||'');
    if(!Number.isSafeInteger(eventAt)||eventAt<=0||eventAt>now+300000)return spc2Error('Invalid provider event time',400);
    const isReversal=/SALE\.(REFUNDED|REVERSED)$/.test(event.event_type);
-   cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal});
+   cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal,eventType:event.event_type});
    const binding=await env.DB.prepare('SELECT b.membership_id,s.paid_through_at,s.status FROM spc2_billing_bindings b LEFT JOIN dot_member_subscriptions s ON s.id=b.membership_id WHERE b.application_id=?').bind(application.id).first();
    if(!binding)return spc2Error('Verified membership binding unavailable',503);
    const prior=Number(binding.paid_through_at)*1000;

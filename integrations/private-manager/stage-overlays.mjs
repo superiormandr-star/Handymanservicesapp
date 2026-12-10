@@ -23,10 +23,10 @@ export function patchManager(source){
 export function patchCommand(source){
  const anchor="return new Response(request.method==='HEAD'?null:shell,{headers:{...policy,'content-type':'text/html; charset=utf-8'}});";
  const asset="  if(read(request.method)&&modules[pathname]){";
- const addition="return new Response(request.method==='HEAD'?null:(env.DOT_MANAGER_OPS_UI==='1'?shell.replace('</body>','<script src=\"/owner-manager-proconnect.js\" defer></script></body>'):shell),{headers:{...policy,'content-type':'text/html; charset=utf-8'}});";
+ const addition="return new Response(request.method==='HEAD'?null:(['1','reports'].includes(env.DOT_MANAGER_OPS_UI)?shell.replace('</body>','<script src=\"/owner-manager-proconnect.js\" data-mode=\"'+(env.DOT_MANAGER_OPS_UI==='reports'?'reports':'full')+'\" defer></script></body>'):shell),{headers:{...policy,'content-type':'text/html; charset=utf-8'}});";
  let patched=exactly(source,anchor,addition);
  patched=exactly(patched,asset,`  if(read(request.method)&&pathname==='/owner-manager-proconnect.js'){
-    if(env.DOT_MANAGER_OPS_UI!=='1')return new Response(null,{status:404,headers:policy});
+    if(!['1','reports'].includes(env.DOT_MANAGER_OPS_UI))return new Response(null,{status:404,headers:policy});
     if(!await personalSession(request,env,ctx))return new Response('Owner sign-in required.',{status:401,headers:policy});
     return new Response(request.method==='HEAD'?null:opsClient,{headers:{...policy,'content-type':'text/javascript; charset=utf-8'}});
   }

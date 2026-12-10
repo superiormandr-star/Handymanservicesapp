@@ -164,6 +164,8 @@ async function core(request,env,url){
  const delegated=await machine(request,url,env);
  if(!delegated&&!await sessionAuthorized(request,env))return fail('Owner sign-in required.',401);
  const suffix=url.pathname.slice(API.length);
+ if(delegated&&env.DOT_MANAGER_REPORTS_ONLY==='1'&&(request.method!=='GET'||!['/overview','/daily'].includes(suffix)))
+  return fail('Only read-only ProConnect reports are available.',403);
  if(suffix==='/overview'&&request.method==='GET')return reply(await dotAdminReport(env));
  if(suffix==='/daily'&&request.method==='GET'){
    const out=await readDotDailyReports(env);
@@ -236,7 +238,9 @@ export async function dotJobScreeningApi(request,env,url=new URL(request.url),ct
  const ownerRoute=url.pathname===API||url.pathname.startsWith(API+'/');
  const customerRoute=url.pathname===CUSTOMER||url.pathname.startsWith(CUSTOMER+'/');
  if(!ownerRoute&&!customerRoute)return null;
- if(env.DOT_JOB_SCREENING!=='1'||!env.DB)return fail('Job screening is not available.',503);
+ const reportOnly=env.DOT_MANAGER_REPORTS_ONLY==='1'&&request.method==='GET'&&
+   [API+'/overview',API+'/daily'].includes(url.pathname);
+ if((env.DOT_JOB_SCREENING!=='1'&&!reportOnly)||!env.DB)return fail('Job screening is not available.',503);
  try{return await (ownerRoute?core(request,env,url):customer(request,env,url,ctx));}
  catch{return fail('The screening record could not be verified. The job was not published by this request.',503);}
 }

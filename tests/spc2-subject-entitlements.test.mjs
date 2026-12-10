@@ -19,10 +19,10 @@ function setup(t){
  const attach=b=>b.subjectRole==="customer"
  ?db.prepare("INSERT INTO spc2_customer_accounts VALUES(?,'Synthetic',?,'2026-12-10')").run(b.subjectId,b.subjectId)
  :db.prepare("INSERT INTO dot_contractor_profiles(id,key_hash,business,email,license_no,created_at) VALUES(?,?,'Synthetic','nobody@fixture.test','000000',1)").run(b.subjectId,b.subjectId);
- const events=(b,{status="active",cycle=charge,paidThroughAt=end,at=now,eventAt=now,id=crypto.randomUUID(),reversal=false,after=[]}={})=>{
+ const events=(b,{status="active",cycle=charge,paidThroughAt=end,at=now,eventAt=now,id=crypto.randomUUID(),reversal=false,providerEventType,after=[]}={})=>{
   const subscriptionId="I-"+mod(b.membershipId);
   const log=DB.prepare("INSERT OR IGNORE INTO spc2_membership_webhook_events VALUES(?,?,?,?)").bind(id,subscriptionId,status,new Date(at).toISOString());
-  const commands=[log,cursor(DB,{subscriptionId,eventId:id,eventAt,isReversal:reversal}),...prepare(DB,{
+  const commands=[log,cursor(DB,{subscriptionId,eventId:id,eventAt,isReversal:reversal,eventType:providerEventType}),...prepare(DB,{
     binding:b,verified:{status,verifiedAt:at,monthlyCents:amount(b),nextBillingAt:paidThroughAt,paidThroughAt},cycle,
   }),...after];
   db.exec("BEGIN");
@@ -109,4 +109,15 @@ test("A provider update cannot invent a paid window; it can retain an existing e
  f.events(b,{eventAt:now+3000,at:now+3000,cycle:null});
  assert.equal(f.get("SELECT COUNT(*) AS n FROM dot_customer_entitlements").n,1);
  assert.equal(f.get("SELECT paid_through_at FROM dot_member_subscriptions").paid_through_at,end/1000);
+});
+
+test("Exact-second provider sale wins the activation tie; stale activation cannot overwrite it",t=>{
+ const f=setup(t),b=sample("customer","customer-membership");
+ f.attach(b);
+ f.events(b,{cycle:null,status:"pending",paidThroughAt:null,providerEventType:"BILLING.SUBSCRIPTION.ACTIVATED"});
+ f.events(b,{providerEventType:"PAYMENT.SALE.COMPLETED"});
+ f.events(b,{cycle:null,status:"pending",paidThroughAt:null,providerEventType:"BILLING.SUBSCRIPTION.UPDATED"});
+ assert.equal(f.get("SELECT status FROM dot_member_subscriptions").status,"active");
+ assert.equal(f.get("SELECT COUNT(*) AS n FROM dot_customer_entitlements").n,1);
+ assert.equal(f.get("SELECT event_priority FROM spc2_billing_event_cursors").event_priority,2);
 });

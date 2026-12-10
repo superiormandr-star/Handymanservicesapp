@@ -21,5 +21,6 @@ CREATE TABLE IF NOT EXISTS spc2_billing_event_cursors (
  subscription_id TEXT PRIMARY KEY,
  event_id TEXT NOT NULL,
  provider_event_at INTEGER NOT NULL,
+ event_priority INTEGER NOT NULL DEFAULT 1 CHECK(event_priority BETWEEN 1 AND 3),
  reversal_hold INTEGER NOT NULL CHECK(reversal_hold IN (0,1))
 );

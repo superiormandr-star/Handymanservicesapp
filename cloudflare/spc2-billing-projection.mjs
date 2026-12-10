@@ -24,16 +24,20 @@ export async function prepareBillingProjection(db, applicationId, verified) {
 
 // Executed after event insertion in the same D1 transaction. changes() admits
 // only the newly inserted notification, so retries cannot advance this cursor.
-export function prepareBillingEventCursor(db,{subscriptionId,eventId,eventAt,isReversal}){
+export function prepareBillingEventCursor(db,{subscriptionId,eventId,eventAt,isReversal,eventType}){
+ // Provider timestamps can have one-second precision. A definitive verified
+ // sale outranks a generic activation, and a terminal notice wins a tie.
+ const priority=/CANCELLED|SUSPENDED|EXPIRED|PAYMENT\.FAILED/.test(eventType||'')?3:eventType==='PAYMENT.SALE.COMPLETED'?2:1;
  return db.prepare(`INSERT INTO spc2_billing_event_cursors
-  (subscription_id,event_id,provider_event_at,reversal_hold)
-  SELECT ?,?,?,? WHERE changes()=1
+  (subscription_id,event_id,provider_event_at,event_priority,reversal_hold)
+  SELECT ?,?,?,?,? WHERE changes()=1
   ON CONFLICT(subscription_id) DO UPDATE SET event_id=excluded.event_id,
   provider_event_at=MAX(excluded.provider_event_at,spc2_billing_event_cursors.provider_event_at),
-  reversal_hold=excluded.reversal_hold
+  event_priority=excluded.event_priority, reversal_hold=excluded.reversal_hold
   WHERE spc2_billing_event_cursors.reversal_hold=0
-  AND (excluded.reversal_hold=1 OR excluded.provider_event_at>spc2_billing_event_cursors.provider_event_at)`)
-  .bind(subscriptionId,eventId,eventAt,isReversal?1:0);
+  AND (excluded.reversal_hold=1 OR excluded.provider_event_at>spc2_billing_event_cursors.provider_event_at
+   OR (excluded.provider_event_at=spc2_billing_event_cursors.provider_event_at AND excluded.event_priority>spc2_billing_event_cursors.event_priority))`)
+  .bind(subscriptionId,eventId,eventAt,priority,isReversal?1:0);
 }
 
 export function prepareVerifiedSaleRecord(db,{subscriptionId,eventId,membershipId,receipt}){

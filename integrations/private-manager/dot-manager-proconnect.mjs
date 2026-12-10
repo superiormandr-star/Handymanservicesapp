@@ -34,6 +34,8 @@ export async function managerProConnectAction(env,source,data){
  const action=data?.action;
  if(!Object.hasOwn(routes,action))return null;
  if(!allowedSources.has(source))return fail('This integration requires the private owner workspace.',403);
+ if(env.DOT_MANAGER_REPORTS_ONLY==='1'&&!['proconnect-admin-overview','proconnect-admin-daily'].includes(action))
+   return fail('Only read-only ProConnect reports are available.',403);
  if(env.DOT_MANAGER_PROCONNECT_ENABLED!=='1'||typeof env.PROCONNECT_ADMIN?.fetch!=='function'||
     typeof env.DOT_MANAGER_ADMIN_SECRET!=='string'||!/^[a-f0-9]{64}$/.test(env.DOT_MANAGER_ADMIN_SECRET))
    return fail('ProConnect Operations is not connected in this workspace.',503);

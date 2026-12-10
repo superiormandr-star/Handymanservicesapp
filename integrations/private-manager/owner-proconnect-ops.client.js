@@ -1,12 +1,13 @@
 (() => {
+ const reportOnly=document.currentScript?.dataset.mode==='reports';
  const root=document.querySelector('main');
  if(!root||document.getElementById('private-proconnect-ops'))return;
  const add=(tag,value,parent=root)=>{const e=document.createElement(tag);if(value)e.textContent=value;parent.append(e);return e;};
  const pane=add('details','');pane.id='private-proconnect-ops';pane.style.cssText='margin:1rem 0;padding:1rem;border:1px solid #9dacbf;border-radius:.65rem';
  add('summary','Superior ProConnect Operations',pane);
- add('p','Review job screening and operational issues through the private Manager. This panel cannot publish jobs, change memberships, or make payments.',pane);
+ add('p',reportOnly?'Read private operational summaries and daily reports.':'Review job screening and operational issues through the private Manager. This panel cannot publish jobs, change memberships, or make payments.',pane);
  const link=add('a','Open full owner operations workspace',pane);
- link.href='https://superior-proconnect-2.superiormandr.workers.dev/proconnect-admin-operations.html';link.target='_blank';link.rel='noopener noreferrer';
+ link.href='https://superior-proconnect-2.superiormandr.workers.dev/'+(reportOnly?'owner-daily-operations':'proconnect-admin-operations.html');link.target='_blank';link.rel='noopener noreferrer';
  const status=add('p','',pane);status.setAttribute('role','status');
  const refresh=add('button','Refresh ProConnect',pane);refresh.type='button';
  const overview=add('div','',pane), jobs=add('div','',pane), daily=add('div','',pane);
@@ -29,15 +30,15 @@
   const attempt=++version;refresh.disabled=true;status.textContent='Checking ProConnect…';
   overview.replaceChildren();jobs.replaceChildren();daily.replaceChildren();
   try{
-   const [{report},{jobs:rows}]=await Promise.all([ask('proconnect-admin-overview'),ask('proconnect-admin-queue')]);
+   const [{report},{jobs:rows}]=await Promise.all([ask('proconnect-admin-overview'),reportOnly?Promise.resolve({jobs:[]}):ask('proconnect-admin-queue')]);
    if(attempt!==version||aborted||!pane.open)return;
    const t=Number.isInteger(report.packageCoverage?.identifiedSlots)&&Number.isInteger(report.packageCoverage?.expectedSlots)?
      report.packageCoverage.identifiedSlots+' of '+report.packageCoverage.expectedSlots+' package keys identified.':'Package coverage unavailable.';
    add('p',t+' This does not verify live billing.',overview);
    const flags=add('ul','',overview);
    for(const i of report.issues||[])add('li',i.title+(i.count===null?'':' ('+i.count+')')+'. '+i.detail,flags);
-   add('h3','Job screening queue',jobs);
-   if(!rows.length)add('p','No jobs reported.',jobs);
+   if(!reportOnly)add('h3','Job screening queue',jobs);
+   if(!reportOnly&&!rows.length)add('p','No jobs reported.',jobs);
    const list=add('ul','',jobs);
    for(const j of rows){
     const item=add('li',j.title+' · '+(words[j.state]||'Review'),list);

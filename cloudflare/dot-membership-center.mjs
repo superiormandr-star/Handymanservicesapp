@@ -1,4 +1,5 @@
 import { CONTRACTOR_PACKAGES } from '../public/dot-contractor-estimate.mjs';
+import { supportsSubjectResubscription } from './spc2-subject-renewal.mjs';
 import { lookupDotCustomer } from './dot-customer.mjs';
 
 const PREFIX='/api/membership-center';
@@ -70,10 +71,16 @@ function subjectCancellationEnabled(env,m,handler){
    m.subject_role==='customer'&&m.package_key==='customer-membership'||
    m.subject_role==='contractor'&&Object.hasOwn(CONTRACTOR_PACKAGES,m.package_key));
 }
-function available(env,m,creditCycle,handler){
+function directResubscribe(env,m,renew){
+ return typeof renew==='function'&&env.SPC2_SUBJECT_RENEWALS==='1'&&env.SPC2_SUBJECT_GENERATIONS==='1'&&
+  env.SPC2_SUBJECT_BILLING==='1'&&env.SPC2_BILLING_LIFECYCLE==='1'&&supportsSubjectResubscription(m.package_key)&&
+  (m.subject_role==='customer'&&m.package_key==='customer-membership'||m.subject_role==='contractor'&&Object.hasOwn(CONTRACTOR_PACKAGES,m.package_key))&&
+  ['canceled','expired'].includes(m.status)&&(m.paid_through_at==null||Number.isSafeInteger(m.paid_through_at)&&m.paid_through_at<=now());
+}
+function available(env,m,creditCycle,handler,renew){
  const ready=typeof env.MEMBERSHIP_ACTIONS?.fetch==='function';
  return {cancel:(subjectCancellationEnabled(env,m,handler)||ready&&m.allow_cancel===1)&&['active','past_due','suspended'].includes(m.status),
-   resubscribe:ready&&m.allow_resubscribe===1&&['canceled','expired'].includes(m.status),
+   resubscribe:directResubscribe(env,m,renew)||ready&&m.allow_resubscribe===1&&['canceled','expired'].includes(m.status),
    buyCredits:ready&&m.allow_credit_purchase===1&&m.status==='active'&&m.credit_mode==='ledger'&&creditCycle?.purchased!=null};
 }
 function benefits(m){
@@ -104,14 +111,14 @@ async function usageHistory(db,m){
  }
  return null;
 }
-async function projectMembership(env,m,at,handler){
+async function projectMembership(env,m,at,handler,renew){
  const [history,creditCycle,creditUsageHistory]=await Promise.all([
   rows(env.DB.prepare('SELECT id,posted_at,amount_cents,currency,status,receipt_ref FROM dot_member_billing_records WHERE membership_id=? ORDER BY posted_at DESC,id DESC LIMIT 36').bind(m.id)),
   credits(env.DB,m,at),usageHistory(env.DB,m)
  ]);
  return {id:m.id,packageKey:m.package_key,label:m.package_label,monthlyCents:m.monthly_cents,status:m.status,
   nextBillingAt:iso(m.next_billing_at),paidThroughAt:iso(m.paid_through_at),verifiedAt:iso(m.verified_at),benefits:benefits(m),creditMode:m.credit_mode,
-  actions:available(env,m,creditCycle,handler),creditCycle,creditUsageHistory,
+  actions:available(env,m,creditCycle,handler,renew),creditCycle,creditUsageHistory,
   billingHistory:history.map(r=>({at:iso(r.posted_at),amountCents:r.amount_cents,currency:r.currency,status:r.status,
     receiptPath:env.MEMBERSHIP_DOCUMENTS?.fetch&&r.receipt_ref&&uuid.test(r.id)?PREFIX+'/'+m.id+'/receipts/'+r.id:null}))};
 }
@@ -127,11 +134,11 @@ async function actionBody(request){
   return data;
  }catch{return null;}
 }
-async function relayAction(request,env,m,url,handler){
+async function relayAction(request,env,m,url,handler,renew){
  if(request.headers.get('origin')!==url.origin)return fail('Open your dashboard to make a change.',403);
  const body=await actionBody(request);
  if(!body)return fail('Invalid action request.',400);
- const permitted=available(env,m,body.action==='buyCredits'?await credits(env.DB,m,now()):null,handler);
+ const permitted=available(env,m,body.action==='buyCredits'?await credits(env.DB,m,now()):null,handler,renew);
  if(!permitted[body.action])return fail('This action is not available for this membership.',409);
  if(body.action==='cancel'&&subjectCancellationEnabled(env,m,handler)){
   const key=request.headers.get('x-membership-key');
@@ -142,6 +149,19 @@ async function relayAction(request,env,m,url,handler){
   if(result.status===200&&(await result.json())?.status==='cancelled')return json({state:'accepted'},202);
   if(result.status===202)return fail('Provider confirmation is pending. Check membership status before retrying.',409);
   return fail('Cancellation was not confirmed through the provider.',result.status>=500?503:409);
+ }
+ if(body.action==='resubscribe'&&directResubscribe(env,m,renew)){
+  const header=m.subject_role==='customer'?'x-customer-account':'x-contractor-key';
+  const result=await renew(new Request(new URL('/api/membership/resubscribe',url),{method:'POST',
+   headers:{origin:url.origin,'content-type':'application/json',[header]:request.headers.get('x-membership-key')},
+   body:JSON.stringify({packageKey:m.package_key,confirm:true})}),env,m.id);
+  if(result.status!==200)return fail('Replacement checkout was not confirmed. No additional payment was approved.',result.status>=500?503:409);
+  try{
+   const data=await result.json(),target=new URL(data.checkoutUrl);
+   if(data.status==='APPROVAL_PENDING'&&target.origin==='https://www.paypal.com'&&!target.username&&!target.password)
+    return json({state:'checkout_required',checkoutUrl:target.href});
+  }catch{/* Unverified links must not be exposed. */}
+  return fail('A verified approval link is not available.',409);
  }
  const receipt=await env.MEMBERSHIP_ACTIONS.fetch(new Request('https://membership-actions.internal/v1/action',{
   method:'POST',headers:{'content-type':'application/json'},
@@ -164,7 +184,31 @@ async function document(env,m,id){
  if(file.status!==200||file.headers.get('content-type')?.split(';')[0]!=='application/pdf'||!file.body)return fail('Receipt unavailable.',503);
  return new Response(file.body,{headers:{...HEADERS,'content-type':'application/pdf','content-disposition':'attachment; filename="membership-receipt.pdf"'}});
 }
-export async function dotMembershipCenterApi(request,env,url=new URL(request.url),subjectCancel){
+async function checkoutChoices(env,identity,memberships,plans){
+ if(!plans||env.SPC2_SUBJECT_BILLING!=='1'||env.SPC2_BILLING_LIFECYCLE!=='1')return [];
+ let keys=[],names={};
+ if(identity.role==='customer'){
+  keys=['customer-membership'];names={'customer-membership':'Customer Membership'};
+ }else if(identity.role==='contractor'){
+  const state=await env.DB.prepare(`SELECT p.license_scopes, COALESCE((SELECT MAX(CASE e.package_key
+    WHEN 'contractor-contractor1' THEN 1 WHEN 'contractor-contractor2' THEN 2 WHEN 'contractor-contractor3' THEN 3 ELSE 0 END)
+    FROM spc2_subject_billing_enrollments e JOIN spc2_subject_billing_subscriptions b ON b.enrollment_id=e.id
+    WHERE e.subject_role='contractor' AND e.subject_id=p.id),0) AS rank
+    FROM dot_contractor_profiles p WHERE p.id=? AND p.review_state='approved' AND p.license_until>?`).bind(identity.id,now()).first();
+  let scopes=[];try{scopes=JSON.parse(state?.license_scopes||'[]');}catch{/* invalid license data */}
+  if(!state||!Array.isArray(scopes)||!scopes.length)return [];
+  keys=[1,2,3].filter(n=>n>=state.rank).map(n=>'contractor-contractor'+n);
+  names=Object.fromEntries(keys.map(k=>[k,CONTRACTOR_PACKAGES[k]?.label]));
+ }else if(['bids','business-management'].includes(identity.role)&&env.SPC2_SERVICE_SUBJECT_BILLING==='1'){
+  const purchaser=await env.DB.prepare("SELECT package_key FROM dot_service_purchasers WHERE id=? AND role=? AND state='approved'").bind(identity.id,identity.role).first();
+  names={'bids-monitor':'Opportunity Monitor','bids-managed':'Managed Bid Desk','bids-executive':'Executive Bid Desk','business-management-premium':'Business Management Package'};
+  if(purchaser&&Object.hasOwn(names,purchaser.package_key))keys=[purchaser.package_key];
+ }
+ const seen=new Set(memberships.map(m=>m.package_key));
+ return keys.filter(k=>!seen.has(k)&&Object.hasOwn(plans,k)&&names[k])
+  .map(k=>({packageKey:k,label:names[k],monthlyCents:Math.round(Number(plans[k].amount)*100)}));
+}
+export async function dotMembershipCenterApi(request,env,url=new URL(request.url),subjectCancel,subjectRenew,checkoutPlans){
  if(url.pathname!==PREFIX&&!url.pathname.startsWith(PREFIX+'/'))return null;
  if(env.DOT_MEMBERSHIP_CENTER!=='1'||!env.DB)return fail('Membership & Credits Center is not available.',503);
  try{
@@ -173,13 +217,13 @@ export async function dotMembershipCenterApi(request,env,url=new URL(request.url
   if(url.pathname===PREFIX){
     if(request.method!=='GET')return fail('Method not allowed.',405);
     const list=await rows(env.DB.prepare('SELECT * FROM dot_member_subscriptions WHERE subject_role=? AND subject_id=? ORDER BY package_label,id LIMIT 40').bind(identity.role,identity.id));
-    return json({memberships:await Promise.all(list.map(m=>projectMembership(env,m,now(),subjectCancel)))});
+    return json({memberships:await Promise.all(list.map(m=>projectMembership(env,m,now(),subjectCancel,subjectRenew))),checkoutOptions:await checkoutChoices(env,identity,list,checkoutPlans)});
   }
   const [id,what,billingId,...rest]=url.pathname.slice(PREFIX.length+1).split('/');
   if(rest.length||!uuid.test(id)||!(what==='actions'&&!billingId||what==='receipts'&&uuid.test(billingId||'')))return fail('Not found.',404);
   const m=await env.DB.prepare('SELECT * FROM dot_member_subscriptions WHERE id=? AND subject_role=? AND subject_id=?').bind(id,identity.role,identity.id).first();
   if(!m)return fail('Not found.',404);
-  if(what==='actions'&&request.method==='POST')return await relayAction(request,env,m,url,subjectCancel);
+  if(what==='actions'&&request.method==='POST')return await relayAction(request,env,m,url,subjectCancel,subjectRenew);
   if(what==='receipts'&&request.method==='GET')return await document(env,m,billingId);
   return fail('Method not allowed.',405);
  }catch{return fail('Verified membership records are temporarily unavailable.',503);}

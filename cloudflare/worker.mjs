@@ -1,3 +1,6 @@
+import {startSubjectResubscription} from './spc2-subject-renewal-transport.mjs';
+import {supportsSubjectResubscription, ownedLatestSubjectGeneration, lookupExactSubjectGeneration,
+ currentSubjectGenerationPredicate,latestSubjectGenerationPredicate,historicalSubjectGenerationPredicate} from './spc2-subject-renewal.mjs';
 import {ownerDailyOperations} from './owner-daily-operations.mjs';
 import {prepareSubjectEntitlementProjection} from './spc2-subject-entitlements.mjs';
 import {enrollBillingSubject,bindCreatedSubjectSubscription,lookupSubjectSubscription,lookupOwnedSubjectBillingForCancellation} from './spc2-subject-billing.mjs';
@@ -301,7 +304,9 @@ async function spc2CancelMembership(request,env){
    return spc2Error('Explicit cancellation confirmation required',400);
   if(request.headers.get('origin')!==new URL(request.url).origin)return spc2Error('Use the membership workspace',403);
   try{
-   const binding=await lookupOwnedSubjectBillingForCancellation({request,env,packageKey:body.packageKey});
+   const binding=env.SPC2_SUBJECT_GENERATIONS==='1'&&supportsSubjectResubscription(body.packageKey)?
+    await ownedLatestSubjectGeneration({request,env,packageKey:body.packageKey}):
+    await lookupOwnedSubjectBillingForCancellation({request,env,packageKey:body.packageKey});
    const plan=spc2Plans[body.packageKey];
    if(!binding||!plan||binding.planId!==plan.planId)return spc2Error('Membership not found',404);
    const endpoint='/v1/billing/subscriptions/'+encodeURIComponent(binding.subscriptionId);
@@ -340,8 +345,23 @@ async function spc2CancelMembership(request,env){
  }catch{return spc2Error('Cancellation could not be verified; check subscription status before retrying',503)}
 }
 
+async function spc2SubjectResubscribe(request,env,url,expectedMembershipId){
+ if(request.method!=='POST')return spc2Error('POST required',405);
+ if(env.SPC2_SUBJECT_RENEWALS!=='1'||env.SPC2_SUBJECT_GENERATIONS!=='1'||env.SPC2_SUBJECT_BILLING!=='1'||env.SPC2_BILLING_LIFECYCLE!=='1')return spc2Error('Replacement checkout not enabled',503);
+ if(request.headers.get('origin')!==url.origin||!request.headers.get('content-type')?.startsWith('application/json'))return spc2Error('Use the membership workspace',403);
+ if(!spc2PaymentConfig(env))return spc2Error('Payment connection unavailable',503);
+ try{
+  const data=await spc2ReadJson(request,1500);
+  if(!data||Object.keys(data).sort().join(',')!=='confirm,packageKey'||data.confirm!==true||!supportsSubjectResubscription(data.packageKey))
+   return spc2Error('Confirm the exact package before resubscribing',400);
+  return await startSubjectResubscription({request,env,expectedMembershipId,packageKey:data.packageKey,plan:spc2Plans[data.packageKey],
+   provider:(path,options)=>spc2PayPalProvider(env,path,options),termsMatch:spc2PlanTermsMatch});
+ }catch{return spc2Error('Replacement could not be verified',503);}
+}
+
 async function spc2MembershipApi(request,env,url){
  const path=url.pathname;
+ if(path==='/api/membership/resubscribe')return spc2SubjectResubscribe(request,env,url);
  if(!['/api/join','/api/membership/status','/api/membership-checkout','/api/membership/cancel','/api/paypal/webhook'].includes(path))return null;
  if(path==='/api/membership/cancel')return request.method==='POST'?spc2CancelMembership(request,env):spc2Error('POST required',405);
  if(path==='/api/membership-checkout')return request.method==='POST'?spc2CreateSubscriptionCheckout(request,env):spc2Error('POST required',405);
@@ -426,25 +446,48 @@ async function spc2MembershipApi(request,env,url){
  if(!bound.length && env.SPC2_SUBJECT_BILLING==='1' && env.SPC2_BILLING_LIFECYCLE==='1' && (['customer','contractor'].includes(plan.industry)||env.SPC2_SERVICE_SUBJECT_BILLING==='1'&&['bids','business-management'].includes(plan.industry))){
   try{
    const packageKey=plan.industry+'-'+plan.tier;
-   const binding=await lookupSubjectSubscription({db:env.DB,subscriptionId:id,customId:custom,packageKey,planId:plan.planId});
+   const renewal=env.SPC2_SUBJECT_GENERATIONS==='1'&&supportsSubjectResubscription(packageKey);
+   const scope={db:env.DB,subscriptionId:id,customId:custom,packageKey,planId:plan.planId};
+   const binding=renewal?await lookupExactSubjectGeneration(scope):await lookupSubjectSubscription(scope);
    if(!binding)return spc2Error('Verified account binding unavailable',503);
    const now=Date.now(),eventAt=Date.parse(event.create_time||'');
    if(!Number.isSafeInteger(eventAt)||eventAt<=0||eventAt>now+300000)return spc2Error('Invalid provider event time',400);
+   const reversal=/SALE\.(REFUNDED|REVERSED)$/.test(event.event_type);
    const prior=await env.DB.prepare('SELECT paid_through_at FROM dot_member_subscriptions WHERE id=?').bind(binding.membershipId).first();
    const next=Date.parse(subscription.billing_info?.next_billing_time||'');
-   const reversal=/SALE\.(REFUNDED|REVERSED)$/.test(event.event_type);
+   const generationArgs=[id,custom,packageKey,plan.planId];
+   const cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal:reversal,eventType:event.event_type});
+   let admission=null;
+   if(renewal){
+    const historical=await env.DB.prepare('SELECT 1 AS yes WHERE '+historicalSubjectGenerationPredicate).bind(...generationArgs).first();
+    if(historical){
+     if(reversal){
+      const audit=env.DB.prepare(`INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at)
+       SELECT ?,?,?,? WHERE ${historicalSubjectGenerationPredicate}`).bind(event.id,id,event.event_type,new Date(now).toISOString(),...generationArgs);
+      await env.DB.batch([audit,cursor]);
+     }
+     return spc2Json({received:true,activation:'historical_unchanged'});
+    }
+    // Revocation of the current generation must remain possible even when
+    // its predecessor later entered dispute; neither one can grant access.
+    const stopAccess=reversal||['EXPIRED','CANCELLED','SUSPENDED'].includes(subscription.status)||event.event_type==='BILLING.SUBSCRIPTION.PAYMENT.FAILED';
+    admission=stopAccess?latestSubjectGenerationPredicate:currentSubjectGenerationPredicate;
+   }
    const cycle=verifiedProviderCycle({event,subscription,plan,now});
    if(event.event_type==='PAYMENT.SALE.COMPLETED'&&!cycle)return spc2Error('Paid cycle not confirmed by the provider',503);
    const lifecycle=membershipLifecycle({providerStatus:subscription.status,eventType:event.event_type,paid:!!cycle&&spc2SubscriptionPaid(subscription,plan),priorPaidThrough:Number(prior?.paid_through_at)*1000,nextBillingAt:next,now});
-   const log=env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,new Date(now).toISOString());
-   const cursor=prepareBillingEventCursor(env.DB,{subscriptionId:id,eventId:event.id,eventAt,isReversal:reversal,eventType:event.event_type});
+   const log=env.DB.prepare(`INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at)
+    SELECT ?,?,?,?${admission?' WHERE '+admission:''}`).bind(event.id,id,event.event_type,new Date(now).toISOString(),...(admission?generationArgs:[]));
    const projection=prepareSubjectEntitlementProjection(env.DB,{binding,verified:{
     status:lifecycle.status,monthlyCents:Math.round(Number(plan.amount)*100),verifiedAt:now,
     nextBillingAt:Number.isFinite(next)?next:null,paidThroughAt:lifecycle.paidThroughAt,
    },cycle:cycle&&lifecycle.status==='active'&&cycle.periodEndMs===lifecycle.paidThroughAt?cycle:null});
    const receipt=cycle&&lifecycle.active?prepareVerifiedSaleRecord(env.DB,{subscriptionId:id,eventId:event.id,membershipId:binding.membershipId,receipt:cycle.receipt}):null;
    const results=await env.DB.batch([log,cursor,...projection,...(receipt?[receipt]:[])]);
-   if(results[0]?.meta?.changes===0)return spc2Json({received:true,duplicate:true});
+   if(results[0]?.meta?.changes===0){
+    const logged=await env.DB.prepare('SELECT id FROM spc2_membership_webhook_events WHERE id=?').bind(event.id).first();
+    return logged?spc2Json({received:true,duplicate:true}):spc2Error('Subscription generation changed or is under review',503);
+   }
    return spc2Json({received:true,activation:results[2]?.meta?.changes===1?(lifecycle.active?'active':'pending'):'unchanged'});
   }catch{return spc2Error('Account billing update unavailable',503)}
  }
@@ -550,7 +593,7 @@ export default {
         body.append('<script src="/business-manager.js" data-cookie="1" defer></script>'+(env.DOT_JOB_SCREENING==='1'?'<p style="margin:1rem"><a href="/proconnect-admin-operations.html">ProConnect jobs, memberships and operations</a></p>':''),{html:true});
       }}).transform(response);
     }
-    { const result=await dotMembershipCenterApi(request,env,url,spc2CancelMembership); if(result)return result; }
+    { const result=await dotMembershipCenterApi(request,env,url,spc2CancelMembership,spc2PaymentConfig(env)?(req,state,id)=>spc2SubjectResubscribe(req,state,new URL(req.url),id):undefined,spc2PaymentConfig(env)?spc2Plans:undefined); if(result)return result; }
     { const result=await dotJobScreeningApi(request,env,url,ctx); if(result)return result; }
     { const result=await dotDivisionSelectionApi(request,env,url); if(result)return result; }
     { const result=await dotEstimateFeedbackApi(request,env,url); if(result)return result; }
@@ -635,7 +678,8 @@ export default {
           if(memberEntry&&(assetPath==='/pro'||!memberMount)){
             const selector=assetPath==='/pro'?'#signin':assetPath==='/business-management'?'#onboarding':'#bid-intake';
             rewrite.on(selector,{element(el){
-              el.append('<p><a href="/membership-credits.html?role=professional">Already a member? Open Membership &amp; Credits</a></p>',{html:true});
+              const role=assetPath==='/business-management'?'business-management':assetPath==='/bid-intelligence'?'bids':'professional';
+              el.append('<p><a href="/membership-credits.html?role='+role+'">Open Membership &amp; Credits</a></p>',{html:true});
             }});
           }
           if(assetPath==='/pro'&&divisionFeedback)rewrite.on('#signin',{element(el){

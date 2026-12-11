@@ -195,6 +195,33 @@
     if (actions.childElementCount) item.append(actions,feedback);
     return item;
   }
+  function purchasePanel(options, current, currentEpoch) {
+    const keyHeader={customer:'x-customer-account',contractor:'x-contractor-key',bids:'x-service-purchaser-key','business-management':'x-service-purchaser-key'}[current.role];
+    if(!keyHeader||!options.length)return null;
+    const section=el('section');section.append(el('h2','Available memberships'));
+    for(const option of options){
+      if(!option||typeof option.packageKey!=='string'||typeof option.label!=='string'||!Number.isSafeInteger(option.monthlyCents))continue;
+      const block=el('div'),info=el('p',option.label+' · '+money(option.monthlyCents,'USD')+' per month');
+      const button=el('button','Review recurring checkout'),feedback=el('p');
+      button.type='button';feedback.setAttribute('role','status');
+      block.append(info,button,feedback);section.append(block);
+      button.addEventListener('click',async()=>{
+        if(epoch!==currentEpoch||auth!==current||!window.confirm('Review '+option.label+' at '+money(option.monthlyCents,'USD')+' per month? Payment is not approved here.'))return;
+        button.disabled=true;feedback.textContent='Preparing checkout…';
+        try{
+          const res=await fetch('/api/membership-checkout',{method:'POST',headers:{[keyHeader]:current.key,'Content-Type':'application/json'},
+           cache:'no-store',redirect:'error',body:JSON.stringify({packageKey:option.packageKey})});
+          if(epoch!==currentEpoch)return;
+          if(!res.ok)throw Error('Checkout unavailable');
+          const data=await res.json(),target=new URL(data.checkoutUrl);
+          if(data.status!=='APPROVAL_PENDING'||target.origin!=='https://www.paypal.com'||target.username||target.password)throw Error('Unverified checkout');
+          const link=el('a','Continue to PayPal');link.href=target.href;link.rel='noreferrer';
+          feedback.textContent='Review the subscription before approving. ';feedback.append(link);
+        }catch{if(epoch===currentEpoch){feedback.textContent='Checkout isn’t available right now. No payment was confirmed.';button.disabled=false;}}
+      });
+    }
+    return section.childElementCount>1?section:null;
+  }
   form.addEventListener('submit',async event => {
     event.preventDefault();
     const selectedRole = role.value;
@@ -225,6 +252,8 @@
       if (!Array.isArray(data?.memberships)) throw new Error('Unrecognized response');
       auth = current;
       results.append(...list(data.memberships).filter(x => x && typeof x === 'object').map(x => card(x,currentEpoch)));
+      const purchase=purchasePanel(list(data.checkoutOptions),current,currentEpoch);
+      if(purchase)results.append(purchase);
       status.textContent = results.childElementCount ? 'Your membership details are shown below.' : 'No memberships were reported for this account.';
     } catch {
       if (currentEpoch === epoch) status.textContent = 'Membership information is unavailable right now.';

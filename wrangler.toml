@@ -4,8 +4,18 @@ keep_vars = true
 compatibility_date = "2026-11-19"
 
 [vars]
-# Retain the already-live owner-only operations report. New billing flags remain absent.
+# Membership rollout follows additive D1 migrations and isolated payment tests.
 DOT_DAILY_OPERATIONS_ENABLED = "1"
+DOT_MEMBERSHIP_CENTER = "1"
+DOT_CUSTOMER_WORKFLOWS = "1"
+DOT_JOB_SCREENING = "1"
+DOT_CONTRACTOR_APPROVED_TERMS = "1"
+DOT_SERVICE_PURCHASER_IDENTITY = "1"
+SPC2_BILLING_LIFECYCLE = "1"
+SPC2_SUBJECT_BILLING = "1"
+SPC2_SERVICE_SUBJECT_BILLING = "1"
+SPC2_SUBJECT_GENERATIONS = "1"
+SPC2_SUBJECT_RENEWALS = "1"
 MANAGER_OUTLOOK_CLIENT_ID = "971e0a01-b92e-4d6b-9625-688eab67e832"
 
 [assets]

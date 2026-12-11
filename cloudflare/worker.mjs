@@ -582,6 +582,8 @@ export default {
       const response=await env.ASSETS.fetch(new Request(new URL('/manager-workspace',url),request));
       if(response.ok&&response.headers.get('content-type')?.includes('text/html'))return new HTMLRewriter().on('body',{element(el){
         el.append('<p style="margin:1rem"><a href="/proconnect-admin-operations.html">ProConnect jobs, memberships and operations</a></p>',{html:true});
+      }}).on('#workspace',{element(el){
+        el.append('<details id="dot-manager-construction-tools" hidden><summary>Construction estimating tools</summary><p>Measure and estimate without calling a paid model. Rates must be approved before a price is shown.</p><div id="dot-manager-estimate-form"></div><p id="dot-manager-estimate-status" role="status"></p></details><script src="/dot-manager-construction-panel.js" defer></script>',{html:true});
       }}).transform(response);
       return response;
     }

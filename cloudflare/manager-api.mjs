@@ -1,3 +1,4 @@
+import { managerConstructionEstimate,managerConstructionCatalog,managerAsphaltQuantityReply } from './dot-manager-construction-tools.mjs';
 import {matchesSupplierPricing,researchSupplierPrices} from './manager-supplier-research.mjs';
 import { matchesPublicBidSearch } from '../public/manager-bid-intent.js';
 import { publicBids } from './manager-public-bids.mjs';
@@ -286,6 +287,13 @@ export async function managerApi(request,env) {
     if (account.denied) return error('An active and eligible construction membership is required.',403);
     const route = memberPath ? path.slice(path.indexOf('/',9)) : path;
     if (route === '/session' && get) return json({service:account.service});
+    if (route === '/construction-calculator') {
+      if(memberPath||account.service!=='owner')return error('Owner access required.',403);
+      if(get)return json({items:managerConstructionCatalog()});
+      const input=JSON.parse(new TextDecoder().decode(await bytes(request,5000)));
+      const result=managerConstructionEstimate(env,input);
+      return result.error?error(result.error):json(result);
+    }
     if (route === '/outlook-config' && get) {
       if (memberPath) return error('Owner access required.',403);
       const clientId=String(env.MANAGER_OUTLOOK_CLIENT_ID || '').trim();
@@ -333,6 +341,8 @@ export async function managerApi(request,env) {
       if (!memberPath && mode === 'business' && !get && matchesSupplierPricing(data.prompt)) {
         return json(await researchSupplierPrices(data.prompt.slice(0,350)));
       }
+      const localQuantity=!memberPath&&mode==='business'&&!get&&managerAsphaltQuantityReply(env,data.prompt);
+      if(localQuantity)return json({reply:localQuantity});
       const recurse = (destination,payload) => {
         const root = memberPath ? '/api/manager/members/'+account.id : '/api/manager';
         const destinationUrl = new URL(root+destination,url);

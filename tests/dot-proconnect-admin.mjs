@@ -207,3 +207,23 @@ test('asphalt, remodel, and commercial calculator intakes keep unpriced work pri
  assert.equal(modelCalls,0);
  assert.equal(f.conn.prepare('SELECT COUNT(*) n FROM dot_contractor_board_jobs').get().n,0);
 });
+
+test('The private Manager can calculate all four job types without calling a model',async t=>{
+ const f=fixture(t);
+ f.env.AI={run:async()=>{throw Error('No AI call should occur');}};
+ const route='/api/manager/construction-calculator';
+ assert.equal((await f.call(route,{status:401})).status,401);
+ const catalog=await(await f.call(route,{headers:owner})).json();
+ assert.ok(catalog.items['home-remodel']['flooring-install']);assert.ok(catalog.items['commercial-building']['ceiling-tile-replace']);
+ for(const [data,q] of [
+  [{kind:'concrete',slabLength:'40',slabWidth:'30',slabThickness:'4',slabDemo:'no'},{squareFeet:1200,cubicYards:14.81}],
+  [{kind:'asphalt',asphaltLength:'40',asphaltWidth:'30',asphaltDepth:'4',asphaltRemoval:'no'},{squareFeet:1200,cubicYards:14.81}],
+  [{kind:'home-remodel',itemizedCode1:'drywall-patch',itemizedQuantity1:'100'},{lineCount:1}],
+  [{kind:'commercial-building',itemizedCode1:'ceiling-tile-replace',itemizedQuantity1:'150'},{lineCount:1}]
+ ]){
+  const out=await(await f.call(route,{headers:owner,body:{...data,materialsSource:'professional'}})).json();
+  assert.deepEqual(out.quantities,q);assert.equal(out.state,'needs-review');
+ }
+ const chat=await(await f.call('/api/manager/chat',{headers:owner,body:{prompt:'How many tons of asphalt for 100 ft by 30 ft at 3 inches thick?'}})).json();
+ assert.match(chat.reply,/27\.78 cubic yards/);assert.match(chat.reply,/density/);
+});

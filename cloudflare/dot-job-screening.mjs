@@ -124,7 +124,7 @@ async function compute(env,r,ownerEvidence='',permitRoutine=false){
    if(items.length)return hold('attachments-require-review');
    if((kind==='home-remodel'||kind==='commercial-building')&&!format)return hold('estimate-detail-unclear');
    const midpoint=Math.ceil((calc.lowerCents+calc.upperCents)/2);
-   const measured={...job,measurements:calc.sqFt?calc.sqFt+' square feet':calc.lineCount+' quantified scope items'};
+   const measured={...job,laborCents:job.laborCents??calc.laborCents,measurements:calc.sqFt?calc.sqFt+' square feet':calc.lineCount+' quantified scope items'};
    const candidate={laborCents:calc.laborCents,projectCents:midpoint,complexity:job.complexity,materialsSource:job.materialsSource,
     evidence:{scope:'clear',measurements:'sufficient',photos:'not_needed'}};
    const assessment=assessDotJob({job:measured,candidate,related});

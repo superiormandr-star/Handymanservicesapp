@@ -183,7 +183,7 @@ test('approved concrete rates can route a straightforward paid slab to its exact
  f.conn.prepare("INSERT INTO dot_customer_entitlements VALUES(?,?,?,?,'active')").run('verified-concrete-fixture',customer.id,now-60,now+3600);
  let modelCalls=0;f.env.AI={run:async()=>{modelCalls++;throw Error('No AI allowed');}};
  const job=await f.post(h,entry({title:'Concrete courtyard replacement',concreteSimpleSlab:true,slabLength:'50',slabWidth:'60',slabThickness:'4',slabDemo:'no',
- laborCents:1950000,jobComplexity:'complex',materialsSource:'professional',routineBoardConsent:true}),{waitUntil(p){waiting.push(p);}});
+ laborCents:null,jobComplexity:'complex',materialsSource:'professional',routineBoardConsent:true}),{waitUntil(p){waiting.push(p);}});
  await Promise.all(waiting);
  assert.equal(modelCalls,0);assert.equal(f.state(job.jobId).state,'published');
  assert.equal(f.conn.prepare("SELECT tier FROM dot_contractor_board_jobs WHERE job_id=?").get(job.jobId).tier,'contractor-contractor1');

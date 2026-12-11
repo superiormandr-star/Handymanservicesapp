@@ -1,3 +1,6 @@
+import { asphaltDimensions, asphaltRateCard, measureAsphalt } from './dot-asphalt-rules.mjs';
+import { itemizedDimensions, itemizedRateCard, measureItemized } from './dot-itemized-job-rules.mjs';
+import { concreteDimensions, concreteRateCard, measureConcrete } from './dot-concrete-rules.mjs';
 import { previewSiteBRoutineRoute } from './dot-site-b-routing-dry-run.mjs';
 import { recommendDotJobRoute } from './dot-operational-policy.mjs';
 import { recordDotDailyReport,readDotDailyReports } from './dot-daily-operations.mjs';
@@ -43,8 +46,20 @@ export async function prepareScreeningIntake({request,env,data,fields}){
    const grouping=await digest('screening-location-v1:'+screeningKey+':'+account.id+':'+safeAddress);
    projectGroup=Array.from(new Uint8Array(grouping),b=>b.toString(16).padStart(2,'0')).join('');
  }
- return {account,declared:{laborCents,complexity,materialsSource,measurements,clarification:'',...(data.routineBoardConsent==='on'||data.routineBoardConsent===true?{routineBoardConsent:true}:{}),...(projectGroup?{projectGroup}:{})}};
+ const rules=estimateInput(env,fields.industry,data);
+ return {account,declared:{...(rules?{rateInput:rules}:{}),laborCents,complexity,materialsSource,measurements,clarification:'',...(data.routineBoardConsent==='on'||data.routineBoardConsent===true?{routineBoardConsent:true}:{}),...(projectGroup?{projectGroup}:{})}};
 }
+function estimateInput(env,industry,data){
+ if(env.DOT_JOB_RATE_RULES!=='1'||industry!=='construction')return null;
+ const itemized=itemizedDimensions(data);
+ if(itemized&&data.itemizedCompleteScope!=='on'&&data.itemizedCompleteScope!==true)itemized.lines=null;
+ const options=[['concrete',concreteDimensions(data)],['asphalt',asphaltDimensions(data)],[itemized?.kind,itemized]].filter(([,v])=>v);
+ if(options.length!==1)return options.length?{kind:'multiple'}:null;
+ const [kind,scope]=options[0];
+ const format=['standard','semi-complex','detailed-itemized'].includes(data.itemizedEstimateFormat)?data.itemizedEstimateFormat:null;
+ return {kind,scope,format};
+}
+const selectRate=(env,kind)=>kind==='concrete'?concreteRateCard(env):kind==='asphalt'?asphaltRateCard(env):itemizedRateCard(env,kind);
 export function screeningStatement(env,intake,jobId,at){
  return env.DB.prepare("INSERT INTO dot_job_screening(job_id,account_id,state,declared_json,updated_at,last_actor,last_action) VALUES(?,?,'pending',?,?,'customer','submit')")
   .bind(jobId,intake.account.id,JSON.stringify(intake.declared),at);
@@ -91,6 +106,35 @@ async function compute(env,r,ownerEvidence='',permitRoutine=false){
   .bind(r.account_id,r.job_id,r.industry,new Date(Date.now()-7*86400000).toISOString()));
  const job={...decl,title:r.title,description:r.description,ownerVerifiedEvidence:ownerEvidence,category:r.category,industry:r.industry,city:r.city,
   hasPhotos:photos.length>0,hasAttachments:items.length>0,hasDocuments:docs};
+ if(permitRoutine&&env.DOT_JOB_RATE_RULES==='1'&&r.industry==='construction'&&decl.rateInput){
+   const {kind,scope,format}=decl.rateInput;
+   const known=['concrete','asphalt','home-remodel','commercial-building'].includes(kind);
+   const rate=known?selectRate(env,kind):null;
+   const calc=kind==='concrete'?measureConcrete(scope,rate,decl.materialsSource):kind==='asphalt'?measureAsphalt(scope,rate,decl.materialsSource):
+     known?measureItemized(scope,rate,decl.materialsSource):{reason:'one-scope-required'};
+   const quantity={kind,...(Number.isFinite(calc.sqFt)?{squareFeet:calc.sqFt}:{}),
+    ...(Number.isFinite(calc.yards??calc.cubicYards)?{cubicYards:calc.yards??calc.cubicYards}:{}),
+    ...(Number.isFinite(calc.tons)?{tons:calc.tons}:{}),...(Number.isInteger(calc.lineCount)?{lineCount:calc.lineCount}:{})};
+   const ratesMissing=!rate||String(calc.reason).includes('rate')||String(calc.reason).includes('density');
+   const hold=(why)=>({assessment:{decision:'hold',source:'job-rates',quantity,flags:[why],
+    questions:ratesMissing?[]:why==='attachments-require-review'?[]:['Confirm the scope, dimensions or itemized quantities, and who supplies materials.'],
+    rationale:ratesMissing?'An approved rate card or unit rate is missing. No price was guessed.':'This job needs more information or review.'},
+    overrideState:ratesMissing||why==='attachments-require-review'?'screening_failed':'needs_info'});
+   if(calc.reason)return hold(calc.reason);
+   if(items.length)return hold('attachments-require-review');
+   if((kind==='home-remodel'||kind==='commercial-building')&&!format)return hold('estimate-detail-unclear');
+   const midpoint=Math.ceil((calc.lowerCents+calc.upperCents)/2);
+   const measured={...job,measurements:calc.sqFt?calc.sqFt+' square feet':calc.lineCount+' quantified scope items'};
+   const candidate={laborCents:calc.laborCents,projectCents:midpoint,complexity:job.complexity,materialsSource:job.materialsSource,
+    evidence:{scope:'clear',measurements:'sufficient',photos:'not_needed'}};
+   const assessment=assessDotJob({job:measured,candidate,related});
+   return {assessment:{...assessment,source:'job-rates',rateKind:kind,rateVersion:calc.rateVersion,quantity,
+    estimateRange:{lowerCents:calc.lowerCents,upperCents:calc.upperCents},routing:recommendDotJobRoute({industry:r.industry,assessment})},
+    pilot:true,measurementsSupported:true,
+    routineDetails:{estimateFormat:kind==='commercial-building'||kind==='home-remodel'?format:'standard',
+     lowerCents:calc.lowerCents,upperCents:calc.upperCents,trade:kind==='home-remodel'?'remodeling':kind==='commercial-building'?'commercial':kind,
+     quantity:calc.sqFt??calc.lineCount,unit:calc.sqFt?'square-feet':'scope-items'}};
+ }
  const pilot=permitRoutine&&env.DOT_SITE_B_ROUTINE_AI==='1'&&r.industry==='construction'&&
    decl.routineBoardConsent===true&&!items.length;
  if(pilot){
@@ -128,7 +172,7 @@ async function assessOne(env,r,actor,ownerEvidence='',permitRoutine=false){
   const result=await compute(env,r,ownerEvidence,permitRoutine);
   if(result.deferred)return null;
   const {assessment,unavailable}=result;
-  const state=unavailable?'screening_failed':assessment.decision==='hold'?'needs_info':'reviewed';
+  const state=result.overrideState||(unavailable?'screening_failed':assessment.decision==='hold'?'needs_info':'reviewed');
   const next=await write(db,r,{state,actor,action:'assess',assessment:JSON.stringify(assessment),
    note:ownerEvidence||(unavailable?'Model unavailable or evidence unusable; left private.':'')});
   if(next&&result.pilot&&state==='reviewed')return await autoRouteSiteB(env,{...r,version:next.version,state,assessment_json:JSON.stringify(assessment)},result)||next;
@@ -137,8 +181,8 @@ async function assessOne(env,r,actor,ownerEvidence='',permitRoutine=false){
   await db.prepare('DELETE FROM dot_job_screening_claims WHERE job_id=? AND token=?').bind(r.job_id,token).run().catch(()=>{});
  }
 }
-const trades=Object.freeze({concrete:'Concrete',asphalt:'Asphalt',grading:'Grading',remodeling:'Remodeling',drywall:'Drywall',painting:'Painting',flooring:'Flooring',fencing:'Fencing'});
-const units=Object.freeze({'square-feet':'square feet','linear-feet':'linear feet','cubic-yards':'cubic yards',units:'units'});
+const trades=Object.freeze({concrete:'Concrete',asphalt:'Asphalt',grading:'Grading',remodeling:'Remodeling',drywall:'Drywall',painting:'Painting',flooring:'Flooring',fencing:'Fencing',commercial:'Commercial building'});
+const units=Object.freeze({'square-feet':'square feet','linear-feet':'linear feet','cubic-yards':'cubic yards',units:'units','scope-items':'scope items'});
 // The board gets only bounded enum/quantity fields. Neither customer nor model prose is released.
 async function autoRouteSiteB(env,r,{assessment,routineDetails:d,measurementsSupported}){
  if(!d||!Object.hasOwn(trades,d.trade)||!Object.hasOwn(units,d.unit)||
@@ -172,7 +216,7 @@ async function autoRouteSiteB(env,r,{assessment,routineDetails:d,measurementsSup
  return row?{state:row.state,version:row.version,assessment:parseAssessment(row)}:null;
 }
 export async function resumePaidSiteBRoutineJobs(env){
- if(env.DOT_SITE_B_ROUTINE_AI!=='1'||!env.DB)return;
+ if((env.DOT_SITE_B_ROUTINE_AI!=='1'&&env.DOT_JOB_RATE_RULES!=='1')||!env.DB)return;
  const rows=await list(env.DB.prepare(jobSql+
   " WHERE s.state='membership_required' AND s.last_actor='manager' AND s.last_action='blocked_membership' "+
   "AND json_type(s.assessment_json,'$.routineResume')='object' AND json_extract(s.declared_json,'$.routineBoardConsent')=1 "+
@@ -181,6 +225,8 @@ export async function resumePaidSiteBRoutineJobs(env){
  for(const r of rows){
   try{
    const assessment=parseAssessment(r);
+   if(assessment?.source==='job-rates'){if(env.DOT_JOB_RATE_RULES!=='1'||selectRate(env,assessment.rateKind)?.version!==assessment.rateVersion)continue;}
+   else if(env.DOT_SITE_B_ROUTINE_AI!=='1')continue;
    await autoRouteSiteB(env,r,{assessment,routineDetails:assessment.routineResume,measurementsSupported:true});
   }catch{/* An already processed job or unavailable source never widens access. */}
  }
@@ -203,7 +249,7 @@ async function customer(request,env,url,ctx){
  if(request.method==='GET'){
    const ownerQuestion=r.last_action==='request-info'?r.last_note:null;
    const assessment=parseAssessment(r);
-   return reply({job:{...pack(r),questions:assessment?.questions||[],ownerQuestion}});
+   return reply({job:{...pack(r),questions:assessment?.questions||[],ownerQuestion,quantity:assessment?.quantity||null}});
  }
  if(request.method!=='POST')return fail('Method not allowed.',405);
  if(!sameOrigin(request,url))return fail('Submit from your private customer account.',403);
@@ -222,7 +268,7 @@ async function customer(request,env,url,ctx){
  for(const f of ['laborCents','complexity','materialsSource'])if(data[f]!==undefined)declared[f]=data[f];
  if(extraMeasurements)declared.measurements=extraMeasurements;
  const result=await write(env.DB,r,{state:'pending',actor:'customer',action:'clarify',declared:JSON.stringify(declared),assessment:null});
- if(result&&ctx?.waitUntil&&(env.DOT_SCREENING_AI_ENABLED==='1'||env.DOT_SITE_B_ROUTINE_AI==='1'&&declared.routineBoardConsent===true))ctx.waitUntil(runScreening(env,r.job_id,result.version).catch(()=>{}));
+ if(result&&ctx?.waitUntil&&(env.DOT_SCREENING_AI_ENABLED==='1'||env.DOT_SITE_B_ROUTINE_AI==='1'&&declared.routineBoardConsent===true||env.DOT_JOB_RATE_RULES==='1'&&!!declared.rateInput))ctx.waitUntil(runScreening(env,r.job_id,result.version).catch(()=>{}));
  return result?reply({ok:true,job:{state:result.state,version:result.version}}):fail('Review has changed. Refresh before replying.',409);
 }
 async function core(request,env,url){

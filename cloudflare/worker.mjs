@@ -120,7 +120,7 @@ async function spc2JobApi(request,env,url,ctx){
    if(env.DOT_MANAGER_DUTIES==='1')statements.push(dotPolicyAcceptance(env.DB,{kind:'job',id:jobId,at:now}));
    await env.DB.batch(statements);
   }catch{return spc2Error('Unable to save job. Please retry.',503)}
-  if(screening&&ctx?.waitUntil&&(env.DOT_SCREENING_AI_ENABLED==='1'||env.DOT_SITE_B_ROUTINE_AI==='1'&&industry==='construction'&&!validated.length&&customerGate.declared.routineBoardConsent===true)){
+  if(screening&&ctx?.waitUntil&&(env.DOT_SCREENING_AI_ENABLED==='1'||env.DOT_SITE_B_ROUTINE_AI==='1'&&industry==='construction'&&!validated.length&&customerGate.declared.routineBoardConsent===true||env.DOT_JOB_RATE_RULES==='1'&&!!customerGate.declared.rateInput)){
    ctx.waitUntil(runScreening(env,jobId).catch(()=>{}));
   }
   return spc2Json({jobId,customerKey,...(screening?{status:'pending_screening'}:{})},201);
@@ -564,7 +564,7 @@ async function spc2PublicDirectoryApi(request,env,url){
 // Never return fake success for job submissions, payments or membership activation.
 export default {
   async scheduled(event,env,ctx) {
-    if(env.DOT_SITE_B_ROUTINE_AI==='1')ctx.waitUntil(resumePaidSiteBRoutineJobs(env).catch(()=>{}));
+    if(env.DOT_SITE_B_ROUTINE_AI==='1'||env.DOT_JOB_RATE_RULES==='1')ctx.waitUntil(resumePaidSiteBRoutineJobs(env).catch(()=>{}));
     if(env.DOT_DAILY_OPERATIONS_ENABLED==='1'||env.DOT_DAILY_OPERATIONS_ENABLED==='true'){
       const now=new Date(event.scheduledTime);
       ctx.waitUntil(recordDotDailyReport(env,{now}));
@@ -668,7 +668,7 @@ export default {
       if(homepage&&divisionFeedback)scripts.push('<script src="/dot-division-estimate-feedback.js" defer></script>');
       if(siteBDuties)scripts.push('<script src="/dot-policy-acceptance.js" defer></script>');
       if(homepage&&(env.DOT_CUSTOMER_WORKFLOWS==='1'||env.DOT_JOB_SCREENING==='1'))scripts.push('<script src="/dot-customer-form.js" defer></script>');
-      if(homepage&&env.DOT_JOB_SCREENING==='1')scripts.push('<script src="/dot-job-screening-customer.js" defer'+(env.DOT_SITE_B_ROUTINE_AI==='1'?' data-routine-site-b="1"':'')+'></script>');
+      if(homepage&&env.DOT_JOB_SCREENING==='1')scripts.push('<script src="/dot-job-screening-customer.js" defer'+(env.DOT_SITE_B_ROUTINE_AI==='1'?' data-routine-site-b="1"':'')+(env.DOT_JOB_RATE_RULES==='1'?' data-job-rate-rules="1"':'')+'></script>');
       if(homepage&&env.DOT_CONTRACTOR_APPROVED_TERMS==='1')scripts.push('<p class="customer-note"><a href="/contractor-workspace.html">Construction Site B · Larger Construction Jobs</a></p><script src="/dot-contractor-customer.js" defer></script>');
       if(homepage&&env.DOT_BUSINESS_MANAGEMENT_WORKFLOWS==='1')scripts.push('<p class="customer-note"><a href="/business-management.html">Standalone Business Management Package</a></p>');
       if(assetPath==='/bid-intelligence'&&env.DOT_PER_PROJECT_WORKFLOWS==='1')scripts.push('<p class="bid-wrap"><a href="/dot-per-project.html">Calculate and request a Per Project Bid Desk package</a></p>');

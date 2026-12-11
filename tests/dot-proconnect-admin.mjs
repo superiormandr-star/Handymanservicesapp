@@ -160,3 +160,50 @@ test('uncertain or unconsented jobs stay private and daily intake exhaustion doe
  const c=await f.post(h,{...data,title:'New driveway section',description:'Remove and replace the driveway approach damaged by the work.',routineBoardConsent:true},ctx);
  await Promise.all(queue);assert.equal(calls,1);assert.equal(f.state(c.jobId).state,'pending');
 });
+
+test('rules-only concrete measures without calling AI and missing rates leave the job private',async t=>{
+ const f=fixture(t),h=await f.customer(),waiting=[];
+ f.env.DOT_JOB_RATE_RULES='1';
+ let modelCalls=0;
+ f.env.AI={run:async()=>{modelCalls++;throw Error('No AI allowed');}};
+ const job=await f.post(h,entry({concreteSimpleSlab:true,slabLength:'40',slabWidth:'30',slabThickness:'4',slabDemo:'no'}),{waitUntil(p){waiting.push(p);}});
+ await Promise.all(waiting);
+ assert.equal(modelCalls,0);assert.equal(f.state(job.jobId).state,'screening_failed');
+ const view=await(await f.call('/api/job-screening/'+job.jobId,{headers:h})).json();
+ assert.deepEqual(view.job.quantity,{kind:'concrete',squareFeet:1200,cubicYards:14.81});
+ assert.equal(f.conn.prepare('SELECT COUNT(*) n FROM dot_contractor_board_jobs').get().n,0);
+});
+
+test('approved concrete rates can route a straightforward paid slab to its exact board without AI',async t=>{
+ const f=fixture(t),h=await f.customer(),waiting=[],customer=f.conn.prepare('SELECT id FROM spc2_customer_accounts').get();
+ f.conn.exec(readFileSync(new URL('../cloudflare/dot-site-b-routine-routing.sql',import.meta.url),'utf8'));
+ f.env.DOT_JOB_RATE_RULES='1';
+ f.env.DOT_CONCRETE_RATES=JSON.stringify({version:'fixture-only',validThrough:'2099-12-31',laborCentsPerSqFt:[600,700],materialCentsPerYd3:[18000,21000]});
+ const now=Math.floor(Date.now()/1000);
+ f.conn.prepare("INSERT INTO dot_customer_entitlements VALUES(?,?,?,?,'active')").run('verified-concrete-fixture',customer.id,now-60,now+3600);
+ let modelCalls=0;f.env.AI={run:async()=>{modelCalls++;throw Error('No AI allowed');}};
+ const job=await f.post(h,entry({title:'Concrete courtyard replacement',concreteSimpleSlab:true,slabLength:'50',slabWidth:'60',slabThickness:'4',slabDemo:'no',
+ laborCents:1950000,jobComplexity:'complex',materialsSource:'professional',routineBoardConsent:true}),{waitUntil(p){waiting.push(p);}});
+ await Promise.all(waiting);
+ assert.equal(modelCalls,0);assert.equal(f.state(job.jobId).state,'published');
+ assert.equal(f.conn.prepare("SELECT tier FROM dot_contractor_board_jobs WHERE job_id=?").get(job.jobId).tier,'contractor-contractor1');
+});
+
+test('asphalt, remodel, and commercial calculator intakes keep unpriced work private with no model calls',async t=>{
+ const f=fixture(t),h=await f.customer(),waiting=[];
+ f.env.DOT_JOB_RATE_RULES='1';
+ let modelCalls=0;f.env.AI={run:async()=>{modelCalls++;throw Error('No AI allowed');}};
+ const ctx={waitUntil(p){waiting.push(p);}};
+ for(const [data,quantity] of [
+  [{asphaltSimple:true,asphaltLength:'40',asphaltWidth:'30',asphaltDepth:'4',asphaltRemoval:'no'},{kind:'asphalt',squareFeet:1200,cubicYards:14.81}],
+  [{itemizedKind:'home-remodel',itemizedCode1:'drywall-patch',itemizedQuantity1:'100',itemizedCompleteScope:true},{kind:'home-remodel',lineCount:1}],
+  [{itemizedKind:'commercial-building',itemizedCode1:'ceiling-tile-replace',itemizedQuantity1:'150',itemizedCompleteScope:true},{kind:'commercial-building',lineCount:1}],
+ ]){
+  const job=await f.post(h,entry(data),ctx);
+  await Promise.all(waiting);assert.equal(f.state(job.jobId).state,'screening_failed');
+  const view=await(await f.call('/api/job-screening/'+job.jobId,{headers:h})).json();
+  assert.deepEqual(view.job.quantity,quantity);
+ }
+ assert.equal(modelCalls,0);
+ assert.equal(f.conn.prepare('SELECT COUNT(*) n FROM dot_contractor_board_jobs').get().n,0);
+});

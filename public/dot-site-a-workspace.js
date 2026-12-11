@@ -15,6 +15,11 @@
  async function load(){
   const [data,submitted]=await Promise.all([call('/board'),call('/my-estimates')]);
   board.replaceChildren(node('h2',data.plan+' board'),node('p',data.remaining+' of 7 included estimates left this billing cycle.'));
+  if(data.remaining===0){
+   const separate=node('p','You’ve used all seven included estimates. For minimal-complexity Site A work, you can order a separate estimate. This does not reload your board allowance. ');
+   const link=node('a','See the $18 Site A standalone estimate');link.href='/#site-a-standalone-estimate';
+   separate.append(link);board.append(separate);
+  }
   history.replaceChildren(node('h2','My submitted estimates'));
   if(!data.jobs.length)board.append(node('p','No open jobs on this board.'));
   for(const job of data.jobs){

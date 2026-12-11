@@ -103,7 +103,7 @@ function route(){
  const isProfile=hash.startsWith('#profile/');
  const isPrivateJob=hash.startsWith('#my-job/');
  let screen=isProfile?'profile':isPrivateJob?'customers':hash.slice(1);
- if(screen==='construction-memberships')screen='construction';
+ if(screen==='construction-memberships'||screen==='site-a-standalone-estimate')screen='construction';
  if(screen==='automotive-memberships')screen='automotive';
  if(!Object.hasOwn(appScreens,screen))screen='home';
  const profile=$('#profile');
@@ -127,8 +127,8 @@ function route(){
   $('#customer-job-dashboard').hidden=!isPrivateJob;
   if(isPrivateJob)showPrivateJob();
  }
- if(hash==='#construction-memberships'){
-  const heading=$('#construction-plans-heading');
+ if(hash==='#construction-memberships'||hash==='#site-a-standalone-estimate'){
+  const heading=$(hash==='#construction-memberships'?'#construction-plans-heading':'#site-a-standalone-estimate h4');
   if(heading){
    heading.setAttribute('tabindex','-1');
    heading.focus({preventScroll:true});

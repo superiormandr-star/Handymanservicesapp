@@ -187,7 +187,8 @@
   "estimatePayments": [
     {
       "industry": "construction",
-      "name": "Construction Estimate",
+      "name": "Site A Standalone Estimate",
+      "scope": "One minimal-complexity Site A estimate. Not a Site B estimate or a board credit.",
       "kind": "one-time-estimate",
       "url": "https://www.paypal.com/ncp/payment/ED9BM6N9TVJMC",
       "verified": false,

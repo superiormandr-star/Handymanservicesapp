@@ -59,24 +59,27 @@ export async function enrollBillingSubject({request,env,packageKey,now=Date.now(
  if(!identity)return reply('subject_authentication_required',401);
 
  // Repeat start requests return the same enrollment. No paid state is written here.
- // Existing lower tiers are independent; only new lower-tier enrollment is denied.
+ // Under the legacy rule new lower-tier enrollment is denied; open Site B keeps each purchased tier independent.
  const id=crypto.randomUUID(), membership=crypto.randomUUID(), seconds=Math.floor(now/1000);
+ const open=env.DOT_SITE_B_OPEN_ENROLLMENT==='1';
+ const gate=open?"review_state<>'rejected'":eligibleLicense;
+ const gateArgs=open?[]:[seconds];
  const stmt=policy.role==='customer'
  ? ["SELECT ?,?, 'customer',a.id,?,? FROM spc2_customer_accounts a WHERE a.id=? AND a.key_hash=?",id,membership,packageKey,now,identity.id,hash]
  : [`SELECT ?,?, 'contractor',a.id,?,? FROM dot_contractor_profiles a
-   WHERE a.id=? AND a.key_hash=? AND ${eligibleLicense}
-   AND NOT ${higherBound('a.id')}`,
-   id,membership,packageKey,now,identity.id,hash,seconds,policy.rank];
+   WHERE a.id=? AND a.key_hash=? AND ${gate}
+   ${open?'':'AND NOT '+higherBound('a.id')}`,
+   id,membership,packageKey,now,identity.id,hash,...gateArgs,...(open?[]:[policy.rank])];
  const [query,...args]=stmt;
  await run(db,`INSERT INTO spc2_subject_billing_enrollments (${enrollmentColumns}) ${query}
  ON CONFLICT(subject_role,subject_id,package_key) DO NOTHING`,...args);
  const table=policy.role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
- const assurance=policy.role==='customer'?'':` AND (${eligibleLicense})`;
- const authParams=policy.role==='customer'?[hash]:[hash,seconds];
- const noNewLower=policy.role==='customer'?'':` AND (EXISTS (
+ const assurance=policy.role==='customer'?'':` AND (${gate})`;
+ const authParams=policy.role==='customer'?[hash]:[hash,...gateArgs];
+ const noNewLower=policy.role==='customer'||open?'':` AND (EXISTS (
    SELECT 1 FROM spc2_subject_billing_subscriptions s WHERE s.enrollment_id=e.id
  ) OR NOT ${higherBound('e.subject_id')})`;
- const rankParams=policy.role==='customer'?[]:[policy.rank];
+ const rankParams=policy.role==='customer'||open?[]:[policy.rank];
  const row=await first(db,`SELECT e.* FROM spc2_subject_billing_enrollments e
  WHERE e.subject_role=? AND e.subject_id=? AND e.package_key=? AND EXISTS(
  SELECT 1 FROM ${table} WHERE id=e.subject_id AND key_hash=?${assurance})${noNewLower}`,policy.role,identity.id,packageKey,...authParams,...rankParams);
@@ -85,7 +88,7 @@ export async function enrollBillingSubject({request,env,packageKey,now=Date.now(
 }
 
 export async function bindCreatedSubjectSubscription({
- db,enrollment,providerSubscription,expectedPlanId,now=Date.now(),
+ db,enrollment,providerSubscription,expectedPlanId,open=false,now=Date.now(),
 }={}){
  // Call only after authenticated, idempotent provider creation with the server-owned
  // enrollment ID as custom_id. Never pass browser/webhook data into this function.
@@ -96,12 +99,12 @@ export async function bindCreatedSubjectSubscription({
     packageFor(enrollment.packageKey)?.role!==enrollment.subjectRole)return null;
  const policy=packageFor(enrollment.packageKey), seconds=Math.floor(now/1000);
  // The provider returned the globally unique ID. Bind it only while the enrolled
- // local subject exists, and fail closed if license approval was withdrawn meanwhile.
+ // local subject is still eligible at the time of binding.
  const table=policy.service?'dot_service_purchasers':policy.role==='customer'?'spc2_customer_accounts':'dot_contractor_profiles';
- const assurance=policy.service?" AND state='approved' AND role=e.subject_role AND package_key=e.package_key":policy.role==='contractor'?` AND (${eligibleLicense})`:'';
- const authParams=policy.role==='contractor'?[seconds]:[];
- const noLower=policy.role==='contractor'?` AND NOT ${higherBound('e.subject_id')}`:'';
- const rankParams=policy.role==='contractor'?[policy.rank]:[];
+ const assurance=policy.service?" AND state='approved' AND role=e.subject_role AND package_key=e.package_key":policy.role==='contractor'?` AND (${open?"review_state<>'rejected'":eligibleLicense})`:'';
+ const authParams=policy.role==='contractor'&&!open?[seconds]:[];
+ const noLower=policy.role==='contractor'&&!open?` AND NOT ${higherBound('e.subject_id')}`:'';
+ const rankParams=policy.role==='contractor'&&!open?[policy.rank]:[];
  await run(db,`INSERT INTO spc2_subject_billing_subscriptions (subscription_id,enrollment_id,plan_id,created_at)
  SELECT ?,e.id,?,? FROM spc2_subject_billing_enrollments e
  WHERE e.id=? AND e.membership_id=? AND e.subject_role=? AND e.subject_id=? AND e.package_key=?

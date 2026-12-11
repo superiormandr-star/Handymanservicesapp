@@ -49,15 +49,18 @@ async function ownJob(db,request,id){
 }
 async function routeCore(request,env,url,suffix){
   const db=env.DB, method=request.method, now=nowSeconds();
+  const open=env.DOT_SITE_B_OPEN_ENROLLMENT==='1';
   if(!db) return fail('Storage unavailable.',503);
   if(!['GET','POST'].includes(method)) return fail('Method not allowed.',405);
   if(method==='POST'&&!sameOrigin(request,url)) return fail('Use the same-site form.',403);
   if(suffix.startsWith('/owner/')){
     if(!await sessionAuthorized(request,env)) return fail('Owner sign-in required.',401);
     if(suffix==='/owner/applications' && method==='GET'){
+      if(open)return json({applications:[]});
       return json({applications:await all(db.prepare('SELECT id,business,email,license_no,review_state,license_until,license_scopes,review_note,created_at FROM dot_contractor_profiles ORDER BY created_at DESC LIMIT 100'))});
     }
     if(suffix==='/owner/license' && method==='POST'){
+      if(open)return fail('Site B does not review licenses.',404);
       const d=await payload(request), note=text(d.note,3,500);
       const approve=d.decision==='approve', reject=d.decision==='reject';
       const scopes=Array.isArray(d.scopes)?[...new Set(d.scopes)]:[];
@@ -72,7 +75,7 @@ async function routeCore(request,env,url,suffix){
       const d=await payload(request), terms=termsFor(d.tier);
       const title=text(d.title,3,100), city=text(d.city,2,80), scope=text(d.scope,10,1800);
       if(!uuid.test(d.jobId||'')||!terms||!positive(d.projectValueCents,terms.cap)||!title||!city||!scope||
-          !codeformat.test(d.licenseScope||'')||d.privacyReviewed!==true||[title,city,scope].some(v=>noContactPattern.test(v)))
+          (!open&&!codeformat.test(d.licenseScope||''))||d.privacyReviewed!==true||[title,city,scope].some(v=>noContactPattern.test(v)))
         return fail('Review scope, licensing, value, and contact privacy before routing.');
       if(env.DOT_JOB_SCREENING==='1'&&!(await db.prepare("SELECT 1 AS verified FROM dot_job_screening WHERE job_id=? AND state='published'").bind(d.jobId).first()))
         return fail('This job must pass ProConnect screening before board routing.',409);
@@ -88,21 +91,21 @@ async function routeCore(request,env,url,suffix){
       const r=await db.prepare(
         "INSERT INTO dot_contractor_board_jobs(job_id,tier,public_title,public_city,public_scope,license_scope,value_cents,routed_at) "+
         "SELECT id,?,?,?,?,?,?,? FROM spc2_jobs WHERE id=? AND industry='construction' AND status='open' "+
-        "ON CONFLICT(job_id) DO NOTHING").bind(d.tier,title,city,scope,d.licenseScope,d.projectValueCents,now,d.jobId).run();
+        "ON CONFLICT(job_id) DO NOTHING").bind(d.tier,title,city,scope,(open?'general':d.licenseScope),d.projectValueCents,now,d.jobId).run();
       return changed(r)?json({routed:true},201):fail('No open Construction job eligible for new routing.',409);
     }
     return fail('Not found.',404);
   }
   if(suffix==='/apply' && method==='POST'){
     const d=await payload(request);
-    if(d.providerType==='handyman') return json({error:'Site B is for licensed contractors. Use the handyman track.',site:'/#construction'},422);
-    const business=text(d.business,3,100), email=text(d.email,5,180).toLowerCase(), license=text(d.licenseNumber,3,12);
-    if(d.providerType!=='contractor'||!business||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!/^\d{3,12}$/.test(license))
-      return fail('Enter your business, email, and California contractor license number.');
+    if(!open&&d.providerType==='handyman') return json({error:'Site B is for licensed contractors. Use the handyman track.',site:'/#construction'},422);
+    const business=text(d.business,3,100), email=text(d.email,5,180).toLowerCase(), license=open?'':text(d.licenseNumber,3,12);
+    if(!business||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||(!open&&(d.providerType!=='contractor'||!/^\d{3,12}$/.test(license))))
+      return fail(open?'Enter a business name and email.':'Enter your business, email, and California contractor license number.');
     const id=crypto.randomUUID(), accessKey=hex(crypto.getRandomValues(new Uint8Array(32)));
     await db.prepare('INSERT INTO dot_contractor_profiles(id,key_hash,business,email,license_no,created_at) VALUES(?,?,?,?,?,?)')
       .bind(id,await hash(accessKey),business,email,license,now).run();
-    return json({id,accessKey,state:'pending'},201);
+    return json({id,accessKey,state:open?'ready':'pending'},201);
   }
   const customerPath=suffix.match(/^\/customer\/([a-f0-9-]{36})(?:\/(select|rating))?$/);
   if(customerPath){
@@ -136,8 +139,9 @@ async function routeCore(request,env,url,suffix){
   const profile=await contractor(db,request);
   if(!profile) return fail('Contractor access key required.',401);
   if(suffix==='/account' && method==='GET'){
-    const licenseCurrent=isLicensed(profile,now);
-    const periods=licenseCurrent?await all(db.prepare(
+    const licenseCurrent=!open&&isLicensed(profile,now);
+    const accountEligible=open?profile.review_state!=='rejected':licenseCurrent;
+    const periods=accountEligible?await all(db.prepare(
       'SELECT e.tier,e.period_start,e.period_end,(SELECT COUNT(*) FROM dot_contractor_estimates q WHERE q.entitlement_id=e.id) AS used '+
       'FROM dot_contractor_entitlements e WHERE e.contractor_id=? AND '+activeSql+' ORDER BY e.tier').bind(profile.id,now,now)):[];
     const allowances=periods.map(r=>{
@@ -145,7 +149,7 @@ async function routeCore(request,env,url,suffix){
       return {tier:r.tier,limit,used:r.used,remaining:Math.max(0,limit-r.used),
         periodStart:new Date(r.period_start*1000).toISOString(),periodEnd:new Date(r.period_end*1000).toISOString()};
     });
-    return json({business:profile.business,state:profile.review_state,licenseCurrent,tiers:allowances.map(r=>r.tier),allowances,reviewNote:profile.review_note||null});
+    return json({business:profile.business,state:open?(accountEligible?'ready':'restricted'):profile.review_state,licenseCurrent,accountEligible,tiers:allowances.map(r=>r.tier),allowances,reviewNote:profile.review_note||null});
   }
   if(suffix==='/estimates' && method==='GET'){
     const rows=await all(db.prepare(
@@ -163,6 +167,7 @@ async function routeCore(request,env,url,suffix){
     return json({estimate:{...rowToEstimate(row),title:row.public_title,worksheet:JSON.parse(row.worksheet_json)}});
   }
   if(suffix==='/reconsider' && method==='POST'){
+    if(open)return fail('Contact ProConnect for help with a restricted account.',409);
     const d=await payload(request);
     const justification=text(d.justification,10,500);
     if(!justification) return fail('Explain what should be reviewed.');
@@ -181,16 +186,17 @@ async function routeCore(request,env,url,suffix){
   }
   const match=suffix.match(/^\/board\/(contractor-contractor[123])(?:\/([a-f0-9-]{36})\/estimates)?$/);
   if(!match)return fail('Not found.',404);
-  if(!isLicensed(profile,now))return fail('Current owner-verified contractor license required.',403);
+  if(open?profile.review_state==='rejected':!isLicensed(profile,now))return fail(open?'This account is restricted.':'Current owner-verified contractor license required.',403);
   const [,tier,id]=match, terms=termsFor(tier), ent=await active(db,profile.id,tier,now);
   if(!ent)return fail('This exact membership is required.',403);
   const common = "FROM dot_contractor_board_jobs b JOIN spc2_jobs j ON j.id=b.job_id WHERE b.tier=? AND j.status='open' "+
-    "AND b.value_cents<=? AND b.license_scope IN (SELECT value FROM json_each(?)) "+
+    "AND b.value_cents<=? "+(open?"":"AND b.license_scope IN (SELECT value FROM json_each(?)) ")+
     "AND NOT EXISTS(SELECT 1 FROM dot_contractor_selections s WHERE s.job_id=b.job_id) "+
     "AND (SELECT count(*) FROM dot_contractor_estimates q WHERE q.job_id=b.job_id)<j.bid_limit"+(env.DOT_MANAGER_DUTIES==='1'?" + EXISTS(SELECT 1 FROM dot_site_b_fourth_estimates f WHERE f.job_id=b.job_id) ":" ");
+  const boardArgs=open?[tier,terms.cap]:[tier,terms.cap,profile.license_scopes];
   if(!id&&method==='GET'){
     const data=await all(db.prepare('SELECT b.job_id,b.public_title,b.public_city,b.public_scope,b.license_scope,b.value_cents '+common+'ORDER BY b.routed_at DESC LIMIT 100')
-      .bind(tier,terms.cap,profile.license_scopes));
+      .bind(...boardArgs));
     return json({tier,jobs:data.map(boardProjection)});
   }
   if(!id||method!=='POST'||!uuid.test(id))return fail('Method not allowed.',405);
@@ -220,11 +226,11 @@ async function routeCore(request,env,url,suffix){
     'INSERT INTO dot_contractor_estimates(id,job_id,contractor_id,entitlement_id,total_cents,scope,materials,signed_by,line_items,business_name,created_at,worksheet_json,schedule) '+
     'SELECT ?,b.job_id,?,?,?,?,?,?,?,?,?,?,? '+common+"AND b.job_id=? "+
     "AND EXISTS(SELECT 1 FROM dot_contractor_entitlements e JOIN dot_contractor_profiles p ON p.id=e.contractor_id WHERE e.id=? AND e.contractor_id=? AND e.tier=? AND "+activeSql+
-    " AND p.review_state='approved' AND p.license_until>? AND b.license_scope IN (SELECT value FROM json_each(p.license_scopes))) "+
+    (open?" AND p.review_state<>'rejected') ":" AND p.review_state='approved' AND p.license_until>? AND b.license_scope IN (SELECT value FROM json_each(p.license_scopes))) ")+
     "AND (SELECT count(*) FROM dot_contractor_estimates q WHERE q.entitlement_id=?)<? "+
     "ON CONFLICT(job_id,contractor_id) DO NOTHING"
   ).bind(estimate,profile.id,ent.id,d.totalCents,scope,materials,signedBy,JSON.stringify(items.map(i=>({label:i.label.trim(),cents:i.cents}))),profile.business,now,JSON.stringify(worksheet),schedule,
-    tier,terms.cap,profile.license_scopes,id,ent.id,profile.id,tier,now,now,now,ent.id,terms.limit);
+    ...boardArgs,id,ent.id,profile.id,tier,now,now,...(open?[]:[now]),ent.id,terms.limit);
   const r=env.DOT_MANAGER_DUTIES==='1'?(await db.batch([statement,dotPolicyAcceptance(db,{kind:'estimate',id:estimate,at:new Date().toISOString()})]))[0]:await statement.run();
   return changed(r)?json({estimateId:estimate},201):fail('Job unavailable, response limit reached, or estimate allowance exhausted.',409);
 }

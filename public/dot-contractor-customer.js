@@ -36,7 +36,7 @@
     if(original!==location.hash || !data.estimates.length)return;
     pane.hidden=false;
     const status=make('p','');status.setAttribute('role','status');
-    pane.append(make('h3','Licensed contractor estimates'),status);
+    pane.append(make('h3','Site B contractor estimates'),status);
     for(const e of data.estimates){
       const card=make('article','');
       card.append(make('h4',e.business+' · '+usd(e.totalCents)),make('p','Scope: '+e.scope),make('p','Materials: '+e.materials),make('p','Signed by '+e.signedBy));

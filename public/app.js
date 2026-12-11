@@ -39,13 +39,13 @@ constructionIntro.innerHTML=`
   <article class="construction-choice">
    <p>CONSTRUCTION SITE A</p><h3>Handyman Services</h3>
    <p>For handyman providers taking on repairs and routine maintenance.</p>
-   <ul aria-label="Site A monthly plans"><li>Essential <strong>$39</strong></li><li>Professional <strong>$80</strong></li><li>Elite <strong>$149</strong></li></ul>
+   <ul aria-label="Site A monthly plans"><li><span>Essential</span><strong>$39</strong></li><li><span>Professional</span><strong>$80</strong></li><li><span>Elite</span><strong>$149</strong></li></ul>
    <a class="btn btn-outline" href="#construction-memberships">View Site A plans</a>
   </article>
   <article class="construction-choice">
-   <p>CONSTRUCTION SITE B</p><h3>Licensed Contractor Jobs</h3>
-   <p>For licensed contractors taking on construction and remodeling projects.</p>
-   <ul aria-label="Site B monthly plans"><li>Contractor 1 <strong>$950</strong></li><li>Contractor 2 <strong>$3,500</strong></li><li>Contractor 3 <strong>$10,000</strong></li></ul>
+   <p>CONSTRUCTION SITE B</p><h3>Larger Construction Jobs</h3>
+   <p>For pros ready for larger construction, remodeling, or more complex work.</p>
+   <ul aria-label="Site B monthly plans"><li><span>Contractor 1</span><strong>$950</strong></li><li><span>Contractor 2</span><strong>$3,500</strong></li><li><span>Contractor 3</span><strong>$10,000</strong></li></ul>
    <a class="btn btn-navy" href="/contractor-workspace">View Site B plans</a>
   </article>
  </section>

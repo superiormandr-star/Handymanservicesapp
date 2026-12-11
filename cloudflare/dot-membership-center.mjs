@@ -190,6 +190,11 @@ async function checkoutChoices(env,identity,memberships,plans){
  if(identity.role==='customer'){
   keys=['customer-membership'];names={'customer-membership':'Customer Membership'};
  }else if(identity.role==='contractor'){
+  if(env.DOT_SITE_B_OPEN_ENROLLMENT==='1'){
+   const profile=await env.DB.prepare("SELECT id FROM dot_contractor_profiles WHERE id=? AND review_state<>'rejected'").bind(identity.id).first();
+   if(!profile)return [];
+   keys=Object.keys(CONTRACTOR_PACKAGES);
+  }else{
   const state=await env.DB.prepare(`SELECT p.license_scopes, COALESCE((SELECT MAX(CASE e.package_key
     WHEN 'contractor-contractor1' THEN 1 WHEN 'contractor-contractor2' THEN 2 WHEN 'contractor-contractor3' THEN 3 ELSE 0 END)
     FROM spc2_subject_billing_enrollments e JOIN spc2_subject_billing_subscriptions b ON b.enrollment_id=e.id
@@ -198,6 +203,7 @@ async function checkoutChoices(env,identity,memberships,plans){
   let scopes=[];try{scopes=JSON.parse(state?.license_scopes||'[]');}catch{/* invalid license data */}
   if(!state||!Array.isArray(scopes)||!scopes.length)return [];
   keys=[1,2,3].filter(n=>n>=state.rank).map(n=>'contractor-contractor'+n);
+  }
   names=Object.fromEntries(keys.map(k=>[k,CONTRACTOR_PACKAGES[k]?.label]));
  }else if(['bids','business-management'].includes(identity.role)&&env.SPC2_SERVICE_SUBJECT_BILLING==='1'){
   const purchaser=await env.DB.prepare("SELECT package_key FROM dot_service_purchasers WHERE id=? AND role=? AND state='approved'").bind(identity.id,identity.role).first();

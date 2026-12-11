@@ -11,6 +11,7 @@ const deps=createRequire(resolve(process.env.SPC2_VERIFY_TOOLCHAIN||root,'packag
 const {Miniflare,convertV4MiniflareOptions}=deps('miniflare');
 const {build}=deps('esbuild');
 const siteB=process.argv.includes('--site-b');
+const openSiteB=process.argv.includes('--open-site-b');
 const ownerToken='synthetic-owner-token-for-isolated-workerd-only',ownerSession='fe'.repeat(32);
 const services={
  'bids-monitor':['bids','399.00','P-9V975024UU785202JNMKIZ7I'],
@@ -50,7 +51,7 @@ const loseResponse=process.argv.includes('--renewal-ambiguous'),replacementId='I
 let authentic=true,mismatch=true,calls=[],replacementMode=false,replacementCalls=0,replacement=null;
 const script=(await build({entryPoints:[root+'/cloudflare/worker.mjs'],bundle:true,write:false,platform:'browser',conditions:['workerd','browser'],format:'esm',target:'es2022'})).outputFiles[0].text;
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixture',modules:true,script,compatibilityDate:'2026-11-19',
- d1Databases:['DB'],bindings:{SPC2_SUBJECT_RENEWALS:renewal?'1':'0',SPC2_SUBJECT_GENERATIONS:renewal?'1':'0',SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_JOB_SCREENING:screening?'1':'0',DOT_CONTRACTOR_APPROVED_TERMS:'1',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
+ d1Databases:['DB'],bindings:{SPC2_SUBJECT_RENEWALS:renewal?'1':'0',SPC2_SUBJECT_GENERATIONS:renewal?'1':'0',SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_JOB_SCREENING:screening?'1':'0',DOT_CONTRACTOR_APPROVED_TERMS:'1',DOT_SITE_B_OPEN_ENROLLMENT:openSiteB?'1':'0',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
    OPPORTUNITY_OWNER_TOKEN:ownerToken,DOT_CUSTOMER_JOB_KEY_SECRET:'a4'.repeat(32),PAYPAL_CLIENT_ID:'fake',PAYPAL_CLIENT_SECRET:'fake',PAYPAL_WEBHOOK_ID:'fake',PAYPAL_ENVIRONMENT:'live'},
  outboundService:async req=>{
   const u=new URL(req.url);
@@ -98,13 +99,27 @@ print(json.dumps(statements))`;
  }else if(siteOption){
   const application={providerType:'contractor',business:'Synthetic contractor',email:'contractor@example.invalid',licenseNumber:'123456'};
   const apply=payload=>fetch(base+'/api/dot/contractor/apply',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify(payload)});
-  assert.equal((await apply({...application,providerType:'handyman'})).status,422);
-  const opened=await apply(application);
+  if(!openSiteB)assert.equal((await apply({...application,providerType:'handyman'})).status,422);
+  const opened=await apply(openSiteB?{business:application.business,email:application.email}:application);
   assert.equal(opened.status,201,await opened.clone().text());
   const intake=await opened.json();
-  assert.equal(intake.state,'pending');customer=intake.id;key=intake.accessKey;
+  assert.equal(intake.state,openSiteB?'ready':'pending');customer=intake.id;key=intake.accessKey;
   const account=()=>fetch(base+'/api/dot/contractor/account',{headers:{[accountHeader]:key}});
   assert.equal((await (await account()).json()).licenseCurrent,false);
+  if(openSiteB){
+   const owned=await (await account()).json();
+   assert.equal(owned.accountEligible,true);assert.deepEqual(owned.tiers,[]);
+   const profile=await db.prepare('SELECT license_no,license_until,license_scopes FROM dot_contractor_profiles WHERE id=?').bind(customer).first();
+   assert.deepEqual(profile,{license_no:'',license_until:null,license_scopes:null});
+   const board=()=>fetch(base+'/api/dot/contractor/board/'+packageKey,{headers:{[accountHeader]:key}});
+   assert.equal((await board()).status,403,'no paid tier yet');
+   await db.prepare("UPDATE dot_contractor_profiles SET review_state='rejected' WHERE id=?").bind(customer).run();
+   const blocked=await fetch(base+'/api/membership-checkout',{method:'POST',headers:{origin:base,'content-type':'application/json',[accountHeader]:key},body:JSON.stringify({packageKey})});
+   assert.equal(blocked.status,403);assert.equal(calls.length,0);
+   const bypass=await fetch(base+'/api/dot/contractor/reconsider',{method:'POST',headers:{origin:base,'content-type':'application/json',[accountHeader]:key},body:JSON.stringify({justification:'synthetic restricted account'})});
+   assert.equal(bypass.status,409);
+   await db.prepare("UPDATE dot_contractor_profiles SET review_state='pending' WHERE id=?").bind(customer).run();
+  }else{
   const attempted=await fetch(base+'/api/membership-checkout',{method:'POST',headers:{origin:base,'content-type':'application/json',[accountHeader]:key},body:JSON.stringify({packageKey})});
   assert.equal(attempted.status,403);assert.equal(calls.length,0);
   const digest=s=>createHash('sha256').update(s).digest('hex');
@@ -117,6 +132,7 @@ print(json.dumps(statements))`;
   const license=await fetch(ownerRoot+'license',{method:'POST',headers:{...ownerHeaders,origin:base,'content-type':'application/json','x-spc2-session':'1'},body:JSON.stringify({contractorId:customer,decision:'approve',validUntil,scopes:['B'],note:'Synthetic owner-verified license'})});
   assert.equal(license.status,200,await license.clone().text());
   assert.equal((await (await account()).json()).licenseCurrent,true);
+  }
  }
  else if(!professional)await db.prepare('INSERT INTO spc2_customer_accounts VALUES(?,?,?,?)').bind(customer,'Synthetic customer',hash,paid).run();
  const row=sql=>db.prepare(sql).first();
@@ -159,7 +175,12 @@ print(json.dumps(statements))`;
  }
  const dashboard=await fetch(base+'/api/membership-center',{headers:{'x-membership-role':role,'x-membership-key':key}});
  assert.equal(dashboard.status,200,await dashboard.clone().text());
- const membership=(await dashboard.json()).memberships[0];
+ const dashboardModel=await dashboard.json();
+ if(openSiteB&&siteOption){
+  const others=Object.keys(siteOptions).filter(k=>k!==packageKey).sort();
+  assert.deepEqual(dashboardModel.checkoutOptions.map(o=>o.packageKey).sort(),others);
+ }
+ const membership=dashboardModel.memberships[0];
  assert.equal(membership.paidThroughAt,new Date(Math.floor(Date.parse(end)/1000)*1000).toISOString());
  assert.equal(membership.actions.cancel,!professional);
 

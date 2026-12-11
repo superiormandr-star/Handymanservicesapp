@@ -249,7 +249,7 @@ async function spc2CreateSubscriptionCheckout(request,env){
    if(!/^I-[A-Z0-9]{3,60}$/.test(subscriptionId||''))return spc2Error('Provider subscription could not be verified',503);
    const sub=await spc2PayPalProvider(env,'/v1/billing/subscriptions/'+encodeURIComponent(subscriptionId));
    if(sub?.id!==subscriptionId||sub?.custom_id!==e.id||sub?.plan_id!==plan.planId)return spc2Error('Subscription ownership mismatch',409);
-   const binding=existing?await lookupSubjectSubscription({db:env.DB,subscriptionId:sub.id,customId:sub.custom_id,packageKey:e.packageKey,planId:sub.plan_id}):await bindCreatedSubjectSubscription({db:env.DB,enrollment:e,providerSubscription:sub,expectedPlanId:plan.planId});
+   const binding=existing?await lookupSubjectSubscription({db:env.DB,subscriptionId:sub.id,customId:sub.custom_id,packageKey:e.packageKey,planId:sub.plan_id}):await bindCreatedSubjectSubscription({db:env.DB,enrollment:e,providerSubscription:sub,expectedPlanId:plan.planId,open:env.DOT_SITE_B_OPEN_ENROLLMENT==='1'});
    if(!binding||binding.id!==e.id||sub.plan_id!==plan.planId)return spc2Error('Subscription ownership mismatch',409);
    const href=sub.links?.find(x=>x.rel==='approve')?.href;
    const u=href?new URL(href):null;
@@ -376,7 +376,7 @@ async function spc2MembershipApi(request,env,url){
    services=spc2Clean(data.services,300),mode=spc2Clean(data.coverageMode,15),
    areas=spc2Clean(mode==='states'?data.coverageStates:data.coverageAreas,400);
   if(industry==='construction'&&data.constructionProviderType==='contractor')
-   return spc2Json({error:'Licensed contractors apply through Construction Site B.',site:'/contractor-workspace'},422);
+   return spc2Json({error:'Contractors taking on larger construction jobs use Construction Site B.',site:'/contractor-workspace'},422);
   const plan=spc2Plans[industry+'-'+tier],zip=spc2Clean(data.coverageZip,5),radius=Number(data.coverageRadius);
   const locations=areas.split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,25);
   if(!['construction','automotive'].includes(industry)||!plan||business.length<3||city.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||
@@ -622,7 +622,11 @@ export default {
       const response=await env.ASSETS.fetch(request);
       const headers=new Headers(response.headers);
       headers.set('cache-control','private, no-store');
-      return new Response(response.body,{status:response.status,headers});
+      const page=new Response(response.body,{status:response.status,headers});
+      if(env.DOT_SITE_B_OPEN_ENROLLMENT==='1'&&response.ok&&headers.get('content-type')?.includes('text/html')){
+        return new HTMLRewriter().on('[data-site-b-license-only]',{element(el){el.setAttribute('hidden','');}}).transform(page);
+      }
+      return page;
     }
     const assetPath=url.pathname.replace(/\.html$/,'').replace(/\/$/,'');
     if(assetPath==='/standards-2026-12-10'&&env.DOT_MANAGER_DUTIES!=='1')return spc2Error('Not found.',404);
@@ -652,7 +656,8 @@ export default {
     if(assetPath==='/estimate-feedback'&&!divisionFeedback)return new Response('Estimate feedback is not available.',{status:503,headers:{'cache-control':'private, no-store'}});
     const contractorFeedback=env.DOT_ESTIMATE_FEEDBACK==='1'&&assetPath==='/contractor-workspace';
     const siteBDuties=env.DOT_MANAGER_DUTIES==='1'&&assetPath==='/contractor-workspace';
-    if(request.method==='GET' && (publicHomepageOrBid||memberEntry||contractorFeedback||siteBDuties||(assetPath==='/pro'&&divisionFeedback))){
+    const openSiteB=env.DOT_SITE_B_OPEN_ENROLLMENT==='1'&&assetPath==='/contractor-workspace';
+    if(request.method==='GET' && (publicHomepageOrBid||memberEntry||contractorFeedback||siteBDuties||openSiteB||(assetPath==='/pro'&&divisionFeedback))){
       const homepage=assetPath===''||assetPath==='/index';
       const memberMount=memberEntry?(homepage?['#customer-account-panel','customer']:memberPanel):null;
       const scripts=[];
@@ -663,15 +668,20 @@ export default {
       if(siteBDuties)scripts.push('<script src="/dot-policy-acceptance.js" defer></script>');
       if(homepage&&(env.DOT_CUSTOMER_WORKFLOWS==='1'||env.DOT_JOB_SCREENING==='1'))scripts.push('<script src="/dot-customer-form.js" defer></script>');
       if(homepage&&env.DOT_JOB_SCREENING==='1')scripts.push('<script src="/dot-job-screening-customer.js" defer></script>');
-      if(homepage&&env.DOT_CONTRACTOR_APPROVED_TERMS==='1')scripts.push('<p class="customer-note"><a href="/contractor-workspace.html">Construction Site B · Licensed Contractor Services</a></p><script src="/dot-contractor-customer.js" defer></script>');
+      if(homepage&&env.DOT_CONTRACTOR_APPROVED_TERMS==='1')scripts.push('<p class="customer-note"><a href="/contractor-workspace.html">Construction Site B · Larger Construction Jobs</a></p><script src="/dot-contractor-customer.js" defer></script>');
       if(homepage&&env.DOT_BUSINESS_MANAGEMENT_WORKFLOWS==='1')scripts.push('<p class="customer-note"><a href="/business-management.html">Standalone Business Management Package</a></p>');
       if(assetPath==='/bid-intelligence'&&env.DOT_PER_PROJECT_WORKFLOWS==='1')scripts.push('<p class="bid-wrap"><a href="/dot-per-project.html">Calculate and request a Per Project Bid Desk package</a></p>');
       if(memberMount&&memberMount[1]!=='contractor')scripts.push('<script src="/dot-member-center-mount.js" defer></script>');
-      if(scripts.length||memberEntry){
+      if(scripts.length||memberEntry||openSiteB){
         const response=await env.ASSETS.fetch(request);
         if(response.ok&&response.headers.get('content-type')?.includes('text/html')){
           const rewrite=new HTMLRewriter().on('body',{element(body){body.append(scripts.filter(a=>a.startsWith('<script')).join(''),{html:true});}})
             .on(homepage?'.customer-page-heading':'#bid-intake',{element(el){el.append(scripts.filter(a=>a.startsWith('<p')).join(''),{html:true});}});
+          if(openSiteB){
+            rewrite.on('body',{element(el){el.setAttribute('data-site-b-open','1');}})
+              .on('[data-site-b-license-only]',{element(el){el.remove();}})
+              .on('[data-site-b-open-only]',{element(el){el.removeAttribute('hidden');}});
+          }
           if(memberMount)rewrite.on(memberMount[0],{element(el){
             const role=memberMount[1];
             // Checkout must run in a top-level tab, not the sandboxed embedded Center.

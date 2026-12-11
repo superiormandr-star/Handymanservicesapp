@@ -33,7 +33,7 @@
    if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(d.value.trim())){tell('Enter a valid dollar amount.');return;}
    const [whole,decimal='']=d.value.trim().split('.');
    try{await call('route',{jobId:d.jobId,tier:d.tier,projectValueCents:Number(whole)*100+Number(decimal.padEnd(2,'0')),
-     licenseScope:d.licenseScope.toUpperCase().replace(/[^A-Z0-9]/g,''),title:d.title,city:d.city,scope:d.scope,privacyReviewed:d.privacy==='on'});tell('Job routed.');}
+     licenseScope:(d.licenseScope||'').toUpperCase().replace(/[^A-Z0-9]/g,''),title:d.title,city:d.city,scope:d.scope,privacyReviewed:d.privacy==='on'});tell('Job routed.');}
    catch(err){tell(err.message);}
  };
  load().catch(e=>tell(e.message));

@@ -40,7 +40,7 @@ export async function startSubjectResubscription({request,env,packageKey,plan,pr
  if(!claim)return error('This membership is still paid through or requires owner review.');
  if(claim.replacementSubscriptionId)return error('Replacement is already linked. Refresh before retrying.');
  if(!termsMatch(await provider('/v1/billing/plans/'+encodeURIComponent(plan.planId)),plan))return error('Plan price or terms do not match.');
- if(!await reserveSubjectResubscriptionDispatch({db:env.DB,claim}))return error('Replacement has been attempted or needs reconciliation. Another purchase was not started.');
+ if(!await reserveSubjectResubscriptionDispatch({db:env.DB,claim,open:env.DOT_SITE_B_OPEN_ENROLLMENT==='1'}))return error('Replacement has been attempted or needs reconciliation. Another purchase was not started.');
  try{
   const origin=new URL(request.url).origin;
   const created=await provider('/v1/billing/subscriptions',{method:'POST',headers:{'PayPal-Request-Id':claim.id},
@@ -49,7 +49,7 @@ export async function startSubjectResubscription({request,env,packageKey,plan,pr
   if(!/^I-[A-Z0-9]{3,60}$/.test(created?.id||''))throw Error('Provider ID unavailable');
   const verified=await provider(subscriptionPath(created.id));
   if(!same(verified,created.id,claim.id,plan.planId))throw Error('Provider ownership unavailable');
-  const linked=await bindSubjectResubscription({db:env.DB,claim,created:verified});
+  const linked=await bindSubjectResubscription({db:env.DB,claim,created:verified,open:env.DOT_SITE_B_OPEN_ENROLLMENT==='1'});
   if(!linked)throw Error('Replacement link unavailable');
   return reply({status:verified.status,checkoutUrl:approval(verified)});
  }catch{return error('Replacement requires reconciliation. Another purchase was not attempted.',503);}

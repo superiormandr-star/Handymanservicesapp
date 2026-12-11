@@ -730,3 +730,8 @@ html,body{max-width:100%;overflow-x:clip}
 .construction-choice strong::after{content:" / mo";font-size:.8rem;font-weight:400}
 .construction-choice .btn{justify-content:center;text-align:center;min-height:48px;max-width:100%;white-space:normal}
 @media(max-width:640px){.construction-chooser{grid-template-columns:1fr;gap:12px}}
+
+/* Six plans, grouped by the work they cover rather than by credentials. */
+.construction-choice ul{display:grid;gap:8px}
+.construction-choice li{border:1px solid #d6e0ea;border-radius:8px;padding:12px;align-items:center;background:#f5f8fc;min-height:54px}
+.construction-choice li span{font-weight:700}

@@ -39,8 +39,9 @@ export async function claimSubjectResubscription({request,env,packageKey,previou
     previous.fetchedAt>now||previous.fetchedAt<now-120000)return null;
  const t=Math.floor(now/1000), storage=env.DB;
  const table=role==="customer"?"spc2_customer_accounts":"dot_contractor_profiles";
- const licensing=role==="contractor"?" AND "+eligible:"";
- const extra=role==="contractor"?[t]:[];
+ const open=env.DOT_SITE_B_OPEN_ENROLLMENT==='1';
+ const licensing=role==="contractor"?" AND "+(open?"a.review_state<>'rejected'":eligible):"";
+ const extra=role==="contractor"&&!open?[t]:[];
  const oldRoleCond=`g.subscription_id=? AND g.custom_id=? AND g.plan_id=? AND g.subject_role=? AND g.package_key=?
  AND a.key_hash=?${licensing} AND ${unambiguous("g")}
  AND m.status=? AND ${earlierSnapshot} AND ${noUnelapsedEntitlement} AND ec.reversal_hold=0`;
@@ -65,12 +66,12 @@ export async function claimSubjectResubscription({request,env,packageKey,previou
 // Reserve exactly one outbound attempt only after a fresh successful claim check.
  // If the provider response is lost, retain this reservation; automatic retries
  // after provider idempotency expires would risk duplicate charges.
-export async function reserveSubjectResubscriptionDispatch({db,claim,now=Date.now()}={}){
+export async function reserveSubjectResubscriptionDispatch({db,claim,open=false,now=Date.now()}={}){
  if(!db||claim?.replacementSubscriptionId||!uuid.test(claim?.id||"")||!ms(now)||
     !ms(claim.providerVerifiedAt)||claim.providerVerifiedAt>now||claim.providerVerifiedAt<now-120000)return false;
  const t=Math.floor(now/1000), table=claim.subjectRole==="customer"?"spc2_customer_accounts":"dot_contractor_profiles";
- const extra=claim.subjectRole==="contractor"?[t]:[];
- const licensing=claim.subjectRole==="contractor"?" AND "+eligible:"";
+ const extra=claim.subjectRole==="contractor"&&!open?[t]:[];
+ const licensing=claim.subjectRole==="contractor"?" AND "+(open?"a.review_state<>'rejected'":eligible):"";
  const result=await bind(db,`INSERT INTO spc2_subject_renewal_dispatches(claim_id,reserved_at)
  SELECT c.id,? FROM spc2_subject_renewal_claims c
  JOIN spc2_subject_subscription_generations g ON g.subscription_id=c.previous_subscription_id
@@ -86,7 +87,7 @@ export async function reserveSubjectResubscriptionDispatch({db,claim,now=Date.no
  return result.meta?.changes===1;
 }
 
-export async function bindSubjectResubscription({db,claim,created,now=Date.now()}={}){
+export async function bindSubjectResubscription({db,claim,created,open=false,now=Date.now()}={}){
  // 'created' comes only from the provider create response tied to this claim id
  // and server-side plan. Never use a callback body or browser-selected claim.
  if(!db||!uuid.test(claim?.id||"")||!uuid.test(claim?.membershipId||"")||!uuid.test(claim?.subjectId||"")||
@@ -94,8 +95,8 @@ export async function bindSubjectResubscription({db,claim,created,now=Date.now()
     created.id===claim.previousSubscriptionId||created.custom_id!==claim.id||!planRe.test(claim?.planId||"")||
     created.plan_id!==claim.planId||!ms(now))return null;
  const t=Math.floor(now/1000), table=claim.subjectRole==="customer"?"spc2_customer_accounts":"dot_contractor_profiles";
- const extra=claim.subjectRole==="contractor"?[t]:[];
- const licensing=claim.subjectRole==="contractor"?" AND "+eligible:"";
+ const extra=claim.subjectRole==="contractor"&&!open?[t]:[];
+ const licensing=claim.subjectRole==="contractor"?" AND "+(open?"a.review_state<>'rejected'":eligible):"";
  await bind(db,`INSERT INTO spc2_subject_renewal_links(subscription_id,claim_id,created_at)
  SELECT ?,c.id,? FROM spc2_subject_renewal_claims c
  JOIN spc2_subject_subscription_generations g ON g.subscription_id=c.previous_subscription_id

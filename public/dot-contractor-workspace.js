@@ -3,6 +3,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
 (() => {
   const $=id=>document.getElementById(id);
   const endpoint='/api/dot/contractor';
+  const open=document.body.dataset.siteBOpen==='1';
   const C1='contractor-contractor1',C3='contractor-contractor3';
   let key='', epoch=0;
   const status=message=>{$('contractor-status').textContent=message};
@@ -28,7 +29,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
     return result;
   }
   function renderPackages(data){
-    const active=new Set(data?.licenseCurrent&&Array.isArray(data.tiers)?data.tiers:[]);
+    const active=new Set((data?.accountEligible??data?.licenseCurrent)&&Array.isArray(data.tiers)?data.tiers:[]);
     const allowances=Array.isArray(data?.allowances)?data.allowances:[];
     const target=$('contractor-packages');
     target.replaceChildren();
@@ -47,7 +48,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
       }else display.textContent=data?(active.has(tier)?'Allowance unavailable.':'No active allowance.'):'Sign in to see your verified allowance.';
       card.append(h,price,list,display);
       if(!data){
-        const apply=element('a','Apply for license review');apply.href='#contractor-entry';card.append(apply);
+        const apply=element('a',open?'Create a Site B account':'Apply for license review');apply.href='#contractor-entry';card.append(apply);
       }
       if(active.has(tier)){
         const button=element('button','Open '+spec.label+' board');button.type='button';
@@ -73,9 +74,10 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
     $('contractor-dashboard').hidden=false;
     $('contractor-business').textContent=data.business;
     const tiers=Array.isArray(data.tiers)?data.tiers:[];
-    $('contractor-review').textContent=data.licenseCurrent?(tiers.length?'Choose an active board above.':'License verified. No active Contractor memberships.'):'Application: '+data.state+(data.reviewNote?' · '+data.reviewNote:'');
-    $('contractor-reconsider').hidden=data.state!=='rejected';
-    $('contractor-membership-actions').hidden=!data.licenseCurrent;
+    const eligible=data.accountEligible??data.licenseCurrent;
+    $('contractor-review').textContent=eligible?(tiers.length?'Choose an active board above.':open?'Choose a plan under Membership, Billing & Credits.':'License verified. No active Contractor memberships.'):open?'This account is restricted. Contact ProConnect for help.':'Application: '+data.state+(data.reviewNote?' · '+data.reviewNote:'');
+    if($('contractor-reconsider'))$('contractor-reconsider').hidden=data.state!=='rejected';
+    $('contractor-membership-actions').hidden=!eligible;
     renderPackages(data);
   }
   async function board(tier){
@@ -229,7 +231,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
   renderPackages();
   $('contractor-apply').addEventListener('submit',async event=>{
     event.preventDefault();const form=event.currentTarget;
-    if(form.elements.providerType.value==='handyman'){
+    if(!open&&form.elements.providerType?.value==='handyman'){
       status('Handyman providers apply through Construction Site A. Use the Handyman Services link above.');return;
     }
     const button=form.querySelector('button');button.disabled=true;
@@ -238,7 +240,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
       $('contractor-key-label').hidden=false;
       $('new-contractor-key').hidden=false;
       $('new-contractor-key').value=data.accessKey;
-      form.reset();status('Application saved for review. Save your private key.');
+      form.reset();status(open?'Account created. Save your private key and use it to sign in below.':'Application saved for review. Save your private key.');
     }catch(e){error(e);}finally{button.disabled=false;}
   });
   $('contractor-signin').addEventListener('submit',async event=>{
@@ -286,7 +288,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
     }catch(e){error(e);}
   });
   $('contractor-logout').addEventListener('click',()=>{erase();status('Signed out.');});
-  $('contractor-reconsider').addEventListener('submit',async event=>{
+  $('contractor-reconsider')?.addEventListener('submit',async event=>{
     event.preventDefault();const form=event.currentTarget;
     try{await api('/reconsider',Object.fromEntries(new FormData(form)));form.reset();await account();status('Reconsideration requested.');}
     catch(e){error(e);}

@@ -30,6 +30,12 @@
     if(location.hash!==h[0])return;
     add('h4','Screening: '+(labels[job.state]||'In review'));
     if(job.ownerQuestion)add('p',job.ownerQuestion);
+    if(job.state==='membership_required'){
+      add('p','Your job is saved and stays private until approved. One $9.99/month customer membership covers Construction and Automotive. You can return to this job under My jobs without posting it again.');
+      const membership=add('a','Review $9.99/month customer membership');
+      membership.href='/membership-credits?role=customer#available-memberships';
+      membership.rel='noreferrer';
+    }
     if(['needs_info','screening_failed'].includes(job.state)){
       for(const question of job.questions||[])add('p',question);
       const edit=add('form','');

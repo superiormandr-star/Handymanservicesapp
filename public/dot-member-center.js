@@ -9,6 +9,12 @@
   const roles = new Set(['customer','contractor','professional','bids','business-management']);
   const requestedRole=new URLSearchParams(location.search).get('role');
   if(roles.has(requestedRole))role.value=requestedRole;
+  const fromCustomerJob=requestedRole==='customer'&&location.hash==='#available-memberships';
+  if(fromCustomerJob){
+    const back=document.createElement('a');
+    back.href='/#customers';back.textContent='Back to My jobs';
+    form.before(back);
+  }
   const unknown = 'Not verified';
   let auth = null, epoch = 0;
   const pending = new Map();
@@ -259,4 +265,10 @@
       if (currentEpoch === epoch) status.textContent = 'Membership information is unavailable right now.';
     }
   });
+  // Reuse only an existing customer session. Loading the view never starts checkout.
+  if(fromCustomerJob){
+    let sessionKey='';
+    try{sessionKey=sessionStorage.getItem('spc-customer')||'';}catch{}
+    if(sessionKey)form.requestSubmit();
+  }
 })();

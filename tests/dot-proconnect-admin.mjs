@@ -101,3 +101,62 @@ test('authorized photo review, uncertainty, clarification, and unavailable AI sa
  assert.equal(second.job.state,'screening_failed');
  assert.equal(second.job.assessment.decision,'hold');
 });
+
+test('routine AI posts a consenting paid Site B job to one matching board and keeps contacts private',async t=>{
+ const f=fixture(t);
+ f.conn.exec(readFileSync(new URL('../cloudflare/dot-site-b-routine-routing.sql',import.meta.url),'utf8'));
+ f.env.DOT_SITE_B_ROUTINE_AI='1';
+ const h=await f.customer(),now=Math.floor(Date.now()/1000),customer=f.conn.prepare('SELECT id FROM spc2_customer_accounts').get();
+ f.conn.prepare("INSERT INTO dot_customer_entitlements VALUES(?,?,?,?,'active')").run('verified-pilot-fixture',customer.id,now-60,now+3600);
+ let requests=0;
+ f.env.AI={run:async(_model,input)=>{
+  requests++;assert.doesNotMatch(JSON.stringify(input),/private@example.test|Fixture User/);
+  return {response:{...candidate(2600000,'professional'),projectCents:3200000,complexity:'complex',
+   routine:{estimateFormat:'standard',lowerCents:2800000,upperCents:3600000,trade:'concrete',quantity:4000,unit:'square-feet'}}};
+ }};
+ const waiting=[];
+ const job=await f.post(h,entry({title:'Replace concrete driveway',description:'Remove broken concrete driveway and replace it with a complete new 4000 square foot surface.',laborCents:2600000,jobComplexity:'complex',materialsSource:'professional',routineBoardConsent:true,measurements:'4000 square feet'}),{waitUntil(p){waiting.push(p);}});
+ assert.equal(job.status,'pending_screening');await Promise.all(waiting);
+ assert.equal(requests,1);
+ assert.equal(f.state(job.jobId).state,'published');
+ assert.equal(f.conn.prepare('SELECT status FROM spc2_jobs WHERE id=?').get(job.jobId).status,'open');
+ const board=f.conn.prepare('SELECT tier,public_title,public_scope,value_cents FROM dot_contractor_board_jobs WHERE job_id=?').get(job.jobId);
+ assert.equal(board.tier,'contractor-contractor1');
+ assert.equal(board.value_cents,3200000);
+ assert.equal(board.public_title,'Concrete project');
+ assert.doesNotMatch(JSON.stringify(board),/private@example.test|Fixture User|broken concrete driveway/);
+ assert.deepEqual(f.ordered(job.jobId).map(e=>[e.actor,e.action]),[['customer','submit'],['manager','assess'],['manager','auto_route']]);
+ const blocked=await f.customer(), stuck=[];
+ const unpaid=await f.post(blocked,entry({laborCents:2600000,jobComplexity:'complex',materialsSource:'professional',routineBoardConsent:true}),{waitUntil(p){stuck.push(p);}});
+ await Promise.all(stuck);
+ assert.equal(f.state(unpaid.jobId).state,'membership_required');
+ assert.equal(f.conn.prepare('SELECT COUNT(*) AS n FROM dot_contractor_board_jobs').get().n,1);
+ const unpaidOwner=f.conn.prepare('SELECT account_id FROM dot_job_screening WHERE job_id=?').get(unpaid.jobId).account_id;
+ f.conn.prepare("INSERT INTO dot_customer_entitlements VALUES(?,?,?,?,'active')").run('verified-resume-fixture',unpaidOwner,now-60,now+3600);
+ const resumed=[];
+ const {resumePaidSiteBRoutineJobs}=await import('../cloudflare/dot-job-screening.mjs');
+ resumed.push(resumePaidSiteBRoutineJobs(f.env),resumePaidSiteBRoutineJobs(f.env));
+ await Promise.all(resumed);
+ assert.equal(f.state(unpaid.jobId).state,'published');
+ assert.equal(requests,2,'no second model request after verified billing');
+ assert.equal(f.conn.prepare('SELECT COUNT(*) AS n FROM dot_contractor_board_jobs').get().n,2);
+});
+
+test('uncertain or unconsented jobs stay private and daily intake exhaustion does not invoke the model',async t=>{
+ const f=fixture(t);
+ f.conn.exec(readFileSync(new URL('../cloudflare/dot-site-b-routine-routing.sql',import.meta.url),'utf8'));
+ f.env.DOT_SITE_B_ROUTINE_AI='1';
+ const h=await f.customer(), queue=[];
+ let calls=0;
+ f.env.AI={run:async()=>{calls++;return{response:{...candidate(2600000,'professional'),projectCents:3200000,complexity:'complex',
+  routine:{estimateFormat:'standard',lowerCents:2800000,upperCents:4100000,trade:'concrete',quantity:4000,unit:'square-feet'}}};}};
+ const data=entry({laborCents:2600000,jobComplexity:'complex',materialsSource:'professional'});
+ const ctx={waitUntil(p){queue.push(p);}};
+ const a=await f.post(h,data,ctx);assert.equal(queue.length,0);assert.equal(f.state(a.jobId).state,'pending');
+ const b=await f.post(h,{...data,title:'Concrete shop slab',description:'Form and pour a new concrete slab in the shop work area.',routineBoardConsent:true},ctx);
+ await Promise.all(queue);assert.equal(calls,1);assert.equal(f.state(b.jobId).state,'reviewed');
+ assert.equal(f.conn.prepare('SELECT COUNT(*) AS n FROM dot_contractor_board_jobs').get().n,0);
+ f.conn.prepare("UPDATE dot_site_b_routine_budget SET n=12").run();
+ const c=await f.post(h,{...data,title:'New driveway section',description:'Remove and replace the driveway approach damaged by the work.',routineBoardConsent:true},ctx);
+ await Promise.all(queue);assert.equal(calls,1);assert.equal(f.state(c.jobId).state,'pending');
+});

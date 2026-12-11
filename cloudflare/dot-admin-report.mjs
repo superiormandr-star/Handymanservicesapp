@@ -145,6 +145,7 @@ export async function dotAdminReport(env,{now=new Date()}={}) {
     appointments:["SELECT COUNT(*) AS pending,COALESCE(SUM(CASE WHEN due_at>=? AND due_at<=? THEN 1 ELSE 0 END),0) AS nextSevenDays,COALESCE(SUM(CASE WHEN due_at IS NOT NULL AND due_at<? THEN 1 ELSE 0 END),0) AS overdue FROM spc2_manager_tasks WHERE status='open' AND (kind='deadline' OR bid_id IS NOT NULL)",[checkedAt,next7,checkedAt],one],
     perProjectDeadlines:["SELECT COUNT(*) AS pending,COALESCE(SUM(CASE WHEN bid_due_date>=? AND bid_due_date<=? THEN 1 ELSE 0 END),0) AS nextSevenDays FROM spc2_dot_per_project_requests WHERE status IN ('requested','in-progress') AND bid_due_date IS NOT NULL",[checkedAt.slice(0,10),next7.slice(0,10)],one],
     licenseReview:env?.DOT_SITE_B_OPEN_ENROLLMENT==='1'?['SELECT COUNT(*) AS profiles, 0 AS pendingReview, 0 AS expiredApproved FROM dot_contractor_profiles',[],one]:["SELECT COUNT(*) AS profiles,COALESCE(SUM(CASE WHEN review_state='pending' THEN 1 ELSE 0 END),0) AS pendingReview,COALESCE(SUM(CASE WHEN review_state='approved' AND license_until<=? THEN 1 ELSE 0 END),0) AS expiredApproved FROM dot_contractor_profiles",[sec],one],
+    routineExceptions:["SELECT COUNT(*) AS n FROM dot_job_screening WHERE state='reviewed' AND last_actor='manager' AND json_extract(declared_json,'$.routineBoardConsent')=1",[],one],
     screeningRisk:["SELECT count(*) AS flagged FROM dot_job_screening WHERE state IN ('needs_info','screening_failed') AND EXISTS(SELECT 1 FROM json_each(assessment_json,'$.flags') WHERE value IN ('possible_split','possible_undervaluation','conflicting_scope'))",[],one],
     revenue:[billingQuery,[fromSec,sec+1],rows=>rows]
   };
@@ -189,6 +190,7 @@ export async function dotAdminReport(env,{now=new Date()}={}) {
     ['site-b-overdrawn',sources.siteB.data?.overdrawnMemberships,'Site B usage above cycle limit','Compared signed estimates to approved 7, 6 and 12 cycle limits for exact package keys.'],
     ['job-screening-pending',countByState(sources.jobScreening,'pending'),'Jobs pending screening','Review pending jobs before posting decisions.'],
     ['job-screening-failed',countByState(sources.jobScreening,'screening_failed'),'Screening unavailable','Retry in the private queue. These jobs are not public.'],
+    ['routine-site-b-review',sources.routineExceptions.data?.n,'Construction jobs need a routing decision','Review the scope, estimate format and value. These jobs are still private.'],
     ['job-screening-risk',sources.screeningRisk.data?.flagged,'Scope or valuation needs verification','A screening flag is not a fraud finding. Review the complete job and confirm the details.'],
     ['license-review',sources.licenseReview.data?.pendingReview,'Contractor applications waiting','Verify licensing and eligible classifications before granting access.'],
     ['license-expired',sources.licenseReview.data?.expiredApproved,'Approved profiles with elapsed license date','Reverify evidence. The report does not change eligibility.'],

@@ -12,7 +12,7 @@ const alertCodes=[
   'catalog-unverified','unmapped-memberships','paid-through-passed','paid-through-missing','credits-mode-unknown',
   'complaints-open','billing-failed','billing-pending','credit-cycles-missing','credit-cycles-overlap','credit-balances-unknown',
   'credit-overdrawn','site-b-cycle-missing','site-b-cycle-ambiguous','site-b-over-ceiling','site-b-overdrawn',
-  'job-screening-pending','job-screening-failed','job-screening-risk','job-screening-needs-info',
+  'routine-site-b-review','job-screening-pending','job-screening-failed','job-screening-risk','job-screening-needs-info',
   'job-screening-membership-required','license-review','license-expired','bid-task-overdue','bid-deadlines-soon',
   'per-project-requests','management-requests','ratings-under-three','source-unavailable','revenue-unresolved',
 ];

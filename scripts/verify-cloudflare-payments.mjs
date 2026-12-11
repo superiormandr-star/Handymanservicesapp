@@ -45,13 +45,19 @@ const plan=service?service[2]:(professional??siteOption)?.[1]??'P-25E59704933434
 const paid=new Date(paidAt).toISOString(),end=new Date(paidAt+30*86400000).toISOString(),id='I-TESTCUSTOMER';
 let customer=crypto.randomUUID(),key='cd'.repeat(32);const subscription={id,plan_id:plan,status:'APPROVAL_PENDING',links:[{rel:'approve',href:'https://www.paypal.com/fixture-approval'}]};
 const holdPredecessor=process.argv.includes('--renewal-predecessor-held');
-const screening=process.argv.includes('--screening');
+const routine=process.argv.includes('--routine-site-b');
+const screening=routine||process.argv.includes('--screening');
 const renewal=holdPredecessor||process.argv.includes('--renewal')||process.argv.includes('--renewal-ambiguous');
 const loseResponse=process.argv.includes('--renewal-ambiguous'),replacementId='I-TESTREPLACEMENT';
 let authentic=true,mismatch=true,calls=[],replacementMode=false,replacementCalls=0,replacement=null;
 const script=(await build({entryPoints:[root+'/cloudflare/worker.mjs'],bundle:true,write:false,platform:'browser',conditions:['workerd','browser'],format:'esm',target:'es2022'})).outputFiles[0].text;
-const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixture',modules:true,script,compatibilityDate:'2026-11-19',
- d1Databases:['DB'],bindings:{SPC2_SUBJECT_RENEWALS:renewal?'1':'0',SPC2_SUBJECT_GENERATIONS:renewal?'1':'0',SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_JOB_SCREENING:screening?'1':'0',DOT_CONTRACTOR_APPROVED_TERMS:'1',DOT_SITE_B_OPEN_ENROLLMENT:openSiteB?'1':'0',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
+const fixtureModel={response:{laborCents:2600000,projectCents:3200000,complexity:'complex',materialsSource:'professional',
+ evidence:{scope:'clear',measurements:'sufficient',photos:'not_needed'},routine:{estimateFormat:'standard',lowerCents:2800000,upperCents:3600000,trade:'concrete',quantity:4000,unit:'square-feet'}}};
+const runtimeScript=routine?script.replace(/export\s*\{\s*([^}]+) as default\s*\};/,(_,name)=>
+ `export default {fetch(r,e,c){return ${name.trim()}.fetch(r,{...e,AI:{run:async()=>(${JSON.stringify(fixtureModel)})}},c);},scheduled(t,e,c){return ${name.trim()}.scheduled(t,e,c);}};`):script;
+if(routine)assert.notEqual(script,runtimeScript,'fixture must install synthetic model');
+const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixture',modules:true,script:runtimeScript,compatibilityDate:'2026-11-19',
+ d1Databases:['DB'],bindings:{SPC2_SUBJECT_RENEWALS:renewal?'1':'0',SPC2_SUBJECT_GENERATIONS:renewal?'1':'0',SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_JOB_SCREENING:screening?'1':'0',DOT_SITE_B_ROUTINE_AI:routine?'1':'0',DOT_CONTRACTOR_APPROVED_TERMS:'1',DOT_SITE_B_OPEN_ENROLLMENT:openSiteB?'1':'0',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
    OPPORTUNITY_OWNER_TOKEN:ownerToken,DOT_CUSTOMER_JOB_KEY_SECRET:'a4'.repeat(32),PAYPAL_CLIENT_ID:'fake',PAYPAL_CLIENT_SECRET:'fake',PAYPAL_WEBHOOK_ID:'fake',PAYPAL_ENVIRONMENT:'live'},
  outboundService:async req=>{
   const u=new URL(req.url);
@@ -76,6 +82,7 @@ try{
  const base=(await mf.ready).origin,db=await mf.getD1Database('DB','payment-fixture');
  const schema=['schema','membership-schema','dot-customer','dot-customer-entitlements','dot-contractor','dot-membership-center','spc2-billing-bindings','spc2-subject-billing','spc2-subject-entitlements','dot-service-purchaser'];
  if(screening)schema.push('dot-job-screening');
+ if(routine)schema.push('dot-site-b-routine-routing');
  if(siteOption)schema.push('owner-session-schema');
  if(renewal)schema.push('spc2-subject-renewal');
  const split=String.raw`import sqlite3,json,sys
@@ -90,6 +97,7 @@ for f in sys.argv[1:]:
 print(json.dumps(statements))`;
  const parts=JSON.parse(execFileSync('python3',['-c',split,...schema.map(n=>root+'/cloudflare/'+n+'.sql')],{encoding:'utf8'}));
  for(const s of parts)await db.prepare(s).run();
+ if(routine)await db.prepare('CREATE TABLE IF NOT EXISTS spc2_job_attachments (id TEXT PRIMARY KEY,job_id TEXT,file_name TEXT,content_type TEXT,bytes_base64 TEXT,created_at TEXT)').run();
  const hash=createHash('sha256').update(key).digest('hex');
  if(service){
   await db.prepare("INSERT INTO dot_service_purchasers(id,key_hash,role,package_key,business,state,invited_at,expires_at,changed_at) VALUES(?,?,?,?,?,'invited',?,?,?)")
@@ -172,6 +180,24 @@ print(json.dumps(statements))`;
  assert.equal((await row(`SELECT count(*) n FROM dot_member_billing_records WHERE amount_cents=${minor}`)).n,1);
  if(!siteOption&&!service&&!professional){
   for(const industry of ['construction','automotive']){const project=await paidJob(industry);assert.equal(project.status,201,await project.clone().text()); if(screening)assert.equal((await project.json()).status,'pending_screening');}
+ }
+ if(routine){
+  const job=await post('/api/jobs',{industry:'construction',title:'Concrete courtyard replacement',
+    description:'Remove the cracked slab and install four thousand square feet of new concrete.',
+    city:'Fontana',category:'concrete',name:'Fixture client',email:'fixture@example.invalid',bidLimit:3,consent:true,rulesAccepted:true,
+    laborCents:2600000,jobComplexity:'complex',materialsSource:'professional',measurements:'4000 square feet',routineBoardConsent:true},{[accountHeader]:key});
+  assert.equal(job.status,201,await job.clone().text());
+  const id=(await job.json()).jobId;
+  let state;
+  for(let i=0;i<30;i++){
+   state=await db.prepare('SELECT state,last_actor,last_action FROM dot_job_screening WHERE job_id=?').bind(id).first();
+   if(state.state!=='pending'&&state.state!=='reviewed')break;
+   await new Promise(resolve=>setTimeout(resolve,30));
+  }
+  assert.deepEqual(state,{state:'published',last_actor:'manager',last_action:'auto_route'});
+  const board=await db.prepare('SELECT tier,public_title,public_scope FROM dot_contractor_board_jobs WHERE job_id=?').bind(id).all();
+  assert.equal(board.results.length,1);assert.equal(board.results[0].tier,'contractor-contractor1');
+  assert.doesNotMatch(JSON.stringify(board.results),/fixture@example.invalid|Fixture client|courtyard replacement/);
  }
  const dashboard=await fetch(base+'/api/membership-center',{headers:{'x-membership-role':role,'x-membership-key':key}});
  assert.equal(dashboard.status,200,await dashboard.clone().text());

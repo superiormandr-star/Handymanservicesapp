@@ -11,6 +11,12 @@
  const check=document.createElement('input');check.type='checkbox';check.name='screeningPhotoConsent';
  permission.append(check,' I allow the private Manager to assess any job photos I upload.');
  form.querySelector('button[type="submit"]').before(wrap,notice,permission);
+ if(document.currentScript?.dataset.routineSiteB==='1'){
+   const publish=document.createElement('label'), opt=document.createElement('input');
+   opt.type='checkbox';opt.name='routineBoardConsent';
+   publish.append(opt,' If my construction job clearly fits Site B, show a short anonymous summary on the matching members-only board after screening. My contacts, exact address and files stay private.');
+   form.querySelector('button[type="submit"]').before(publish);
+ }
  const panel=document.createElement('section');
  panel.setAttribute('aria-live','polite');
  document.querySelector('#customer-job-summary').after(panel);

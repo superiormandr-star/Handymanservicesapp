@@ -46,6 +46,9 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
         if(start&&end)display.append(element('br'),element('small',start+' to '+end+' (UTC)'));
       }else display.textContent=data?(active.has(tier)?'Allowance unavailable.':'No active allowance.'):'Sign in to see your verified allowance.';
       card.append(h,price,list,display);
+      if(!data){
+        const apply=element('a','Apply for license review');apply.href='#contractor-entry';card.append(apply);
+      }
       if(active.has(tier)){
         const button=element('button','Open '+spec.label+' board');button.type='button';
         button.addEventListener('click',async()=>{try{await board(tier);status('Board loaded.');}catch(e){error(e);}});
@@ -60,6 +63,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
     $('contractor-signin').reset();
     $('contractor-jobs').replaceChildren();
     $('contractor-dashboard').hidden=true;
+    $('contractor-membership-actions').hidden=true;
     $('contractor-entry').hidden=false;
     renderPackages();
   }
@@ -71,6 +75,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
     const tiers=Array.isArray(data.tiers)?data.tiers:[];
     $('contractor-review').textContent=data.licenseCurrent?(tiers.length?'Choose an active board above.':'License verified. No active Contractor memberships.'):'Application: '+data.state+(data.reviewNote?' · '+data.reviewNote:'');
     $('contractor-reconsider').hidden=data.state!=='rejected';
+    $('contractor-membership-actions').hidden=!data.licenseCurrent;
     renderPackages(data);
   }
   async function board(tier){

@@ -11,6 +11,7 @@ const deps=createRequire(resolve(process.env.SPC2_VERIFY_TOOLCHAIN||root,'packag
 const {Miniflare,convertV4MiniflareOptions}=deps('miniflare');
 const {build}=deps('esbuild');
 const siteB=process.argv.includes('--site-b');
+const ownerToken='synthetic-owner-token-for-isolated-workerd-only',ownerSession='fe'.repeat(32);
 const services={
  'bids-monitor':['bids','399.00','P-9V975024UU785202JNMKIZ7I'],
  'bids-managed':['bids','1000.00','P-45S29523112656828NMKI3CY'],
@@ -50,7 +51,7 @@ let authentic=true,mismatch=true,calls=[],replacementMode=false,replacementCalls
 const script=(await build({entryPoints:[root+'/cloudflare/worker.mjs'],bundle:true,write:false,platform:'browser',conditions:['workerd','browser'],format:'esm',target:'es2022'})).outputFiles[0].text;
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixture',modules:true,script,compatibilityDate:'2026-11-19',
  d1Databases:['DB'],bindings:{SPC2_SUBJECT_RENEWALS:renewal?'1':'0',SPC2_SUBJECT_GENERATIONS:renewal?'1':'0',SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_JOB_SCREENING:screening?'1':'0',DOT_CONTRACTOR_APPROVED_TERMS:'1',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
-   DOT_CUSTOMER_JOB_KEY_SECRET:'a4'.repeat(32),PAYPAL_CLIENT_ID:'fake',PAYPAL_CLIENT_SECRET:'fake',PAYPAL_WEBHOOK_ID:'fake',PAYPAL_ENVIRONMENT:'live'},
+   OPPORTUNITY_OWNER_TOKEN:ownerToken,DOT_CUSTOMER_JOB_KEY_SECRET:'a4'.repeat(32),PAYPAL_CLIENT_ID:'fake',PAYPAL_CLIENT_SECRET:'fake',PAYPAL_WEBHOOK_ID:'fake',PAYPAL_ENVIRONMENT:'live'},
  outboundService:async req=>{
   const u=new URL(req.url);
   assert.equal(u.origin,'https://api-m.paypal.com','all egress must stay inside the fake provider');
@@ -74,6 +75,7 @@ try{
  const base=(await mf.ready).origin,db=await mf.getD1Database('DB','payment-fixture');
  const schema=['schema','membership-schema','dot-customer','dot-customer-entitlements','dot-contractor','dot-membership-center','spc2-billing-bindings','spc2-subject-billing','spc2-subject-entitlements','dot-service-purchaser'];
  if(screening)schema.push('dot-job-screening');
+ if(siteOption)schema.push('owner-session-schema');
  if(renewal)schema.push('spc2-subject-renewal');
  const split=String.raw`import sqlite3,json,sys
 from pathlib import Path
@@ -93,7 +95,29 @@ print(json.dumps(statements))`;
    .bind(customer,hash,role,packageKey,'Synthetic service purchaser',paidAt,paidAt+86400000,paidAt).run();
   await db.prepare("UPDATE dot_service_purchasers SET state='submitted',requested_scope='Synthetic scoped request',version=2 WHERE id=?").bind(customer).run();
   await db.prepare("UPDATE dot_service_purchasers SET state='approved',version=3 WHERE id=?").bind(customer).run();
- }else if(siteOption)await db.prepare("INSERT INTO dot_contractor_profiles(id,key_hash,business,email,license_no,review_state,license_until,license_scopes,created_at) VALUES(?,?,?,?,?,'approved',?,?,?)").bind(customer,hash,'Synthetic contractor','contractor@example.invalid','FIXTURE-B',Math.floor(Date.now()/1000)+86400,JSON.stringify(['B']),Math.floor(paidAt/1000)).run();
+ }else if(siteOption){
+  const application={providerType:'contractor',business:'Synthetic contractor',email:'contractor@example.invalid',licenseNumber:'123456'};
+  const apply=payload=>fetch(base+'/api/dot/contractor/apply',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify(payload)});
+  assert.equal((await apply({...application,providerType:'handyman'})).status,422);
+  const opened=await apply(application);
+  assert.equal(opened.status,201,await opened.clone().text());
+  const intake=await opened.json();
+  assert.equal(intake.state,'pending');customer=intake.id;key=intake.accessKey;
+  const account=()=>fetch(base+'/api/dot/contractor/account',{headers:{[accountHeader]:key}});
+  assert.equal((await (await account()).json()).licenseCurrent,false);
+  const attempted=await fetch(base+'/api/membership-checkout',{method:'POST',headers:{origin:base,'content-type':'application/json',[accountHeader]:key},body:JSON.stringify({packageKey})});
+  assert.equal(attempted.status,403);assert.equal(calls.length,0);
+  const digest=s=>createHash('sha256').update(s).digest('hex');
+  const validUntil=Math.floor(Date.now()/1000)+86400;
+  await db.prepare('INSERT INTO spc2_owner_sessions VALUES(?,?,?)').bind(digest(ownerSession),digest('spc2-session-generation:'+ownerToken),validUntil).run();
+  const ownerRoot=base+'/api/dot/contractor/owner/',ownerHeaders={cookie:'__Host-spc2_owner='+ownerSession};
+  assert.equal((await fetch(ownerRoot+'applications')).status,401);
+  const queue=await fetch(ownerRoot+'applications',{headers:ownerHeaders});
+  assert.equal(queue.status,200);assert.equal((await queue.json()).applications[0].id,customer);
+  const license=await fetch(ownerRoot+'license',{method:'POST',headers:{...ownerHeaders,origin:base,'content-type':'application/json','x-spc2-session':'1'},body:JSON.stringify({contractorId:customer,decision:'approve',validUntil,scopes:['B'],note:'Synthetic owner-verified license'})});
+  assert.equal(license.status,200,await license.clone().text());
+  assert.equal((await (await account()).json()).licenseCurrent,true);
+ }
  else if(!professional)await db.prepare('INSERT INTO spc2_customer_accounts VALUES(?,?,?,?)').bind(customer,'Synthetic customer',hash,paid).run();
  const row=sql=>db.prepare(sql).first();
  const post=(path,payload,headers={})=>fetch(base+path,{method:'POST',headers:{origin:base,'content-type':'application/json',...headers},body:JSON.stringify(payload)});

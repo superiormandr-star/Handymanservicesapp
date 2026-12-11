@@ -15,6 +15,11 @@
     back.href='/#customers';back.textContent='Back to My jobs';
     form.before(back);
   }
+  if(requestedRole==='contractor'){
+    const back=document.createElement('a');
+    back.href='/contractor-workspace';back.textContent='Back to Construction Site B';
+    form.before(back);
+  }
   const unknown = 'Not verified';
   let auth = null, epoch = 0;
   const pending = new Map();

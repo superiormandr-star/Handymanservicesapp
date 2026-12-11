@@ -268,7 +268,7 @@ document.addEventListener('click',e=>{
  const card=e.target.closest('.package-checkout')?.closest('[data-package-key]');
  const network=e.target.closest('#construction,#automotive');if(!network)return;
  const industry=network.id;
- if(e.target.closest('a[href="#advertise"]')){const f=$('#join-form');f.elements.industry.value=industry;if(card)f.elements.membership.value=card.dataset.packageKey.split('-')[1];}
+ if(e.target.closest('a[href="#advertise"]')){const f=$('#join-form');f.elements.industry.value=industry;if(card)f.elements.membership.value=card.dataset.packageKey.split('-')[1];syncConstructionTrack();}
  if(e.target.closest('a[href="#customers"]'))$('#customer-job-form').elements.industry.value=industry;
 });
 const spc2EnrollmentStore='spc2-enrollment';
@@ -293,7 +293,7 @@ document.addEventListener('click',e=>{
  if(!packageKey||!/^https:\/\/www\.paypal\.com\/webapps\/billing\/plans\/subscribe\?plan_id=P-[A-Z0-9]+$/.test(link.href))return;
  e.preventDefault();
  const [industry,tier]=packageKey.split('-'),form=$('#join-form');
- form.elements.industry.value=industry;form.elements.membership.value=tier;
+ form.elements.industry.value=industry;form.elements.membership.value=tier;syncConstructionTrack();
  const prior=spc2MembershipSaved();
  if(prior?.packageKey===packageKey){
    const status=$('#join-status');
@@ -305,16 +305,32 @@ document.addEventListener('click',e=>{
  location.hash='#advertise';form.scrollIntoView({behavior:'smooth',block:'center'});
  form.elements.business.focus();
 });
-$('#join-form').addEventListener('submit',async e=>{
+const joinForm=$('#join-form');
+function syncConstructionTrack(){
+ const siteA=joinForm.elements.industry.value==='construction';
+ const provider=joinForm.elements.constructionProviderType;
+ $('#site-a-provider-type').hidden=!siteA;
+ provider.required=siteA;provider.disabled=!siteA;
+ const contractor=siteA&&provider.value==='contractor';
+ $('#site-b-application-route').hidden=!contractor;
+ joinForm.querySelector('[type=submit]').disabled=contractor;
+}
+joinForm.elements.industry.addEventListener('change',syncConstructionTrack);
+joinForm.elements.constructionProviderType.addEventListener('change',syncConstructionTrack);
+syncConstructionTrack();
+joinForm.addEventListener('submit',async e=>{
  e.preventDefault();
  const form=e.target,status=$('#join-status'),submit=form.querySelector('[type=submit]');
+ if(form.elements.industry.value==='construction'&&form.elements.constructionProviderType.value==='contractor'){
+  syncConstructionTrack();return;
+ }
  status.classList.remove('error');
  status.textContent='Saving your business application…';
  submit.disabled=true;
  try{
   const data=Object.fromEntries(new FormData(form).entries());
   const outcome=await api('/api/join',{method:'POST',body:JSON.stringify(data)});
-  if(!outcome.requestId||!outcome.accessKey||!outcome.checkoutUrl)throw Error('Enrollment response was incomplete; no payment started.');
+  if(!outcome.requestId||!outcome.accessKey||(!outcome.checkoutUrl&&!outcome.automaticCheckoutAvailable))throw Error('Enrollment response was incomplete; no payment started.');
   const saved={requestId:outcome.requestId,accessKey:outcome.accessKey,packageKey:outcome.packageKey};
   localStorage.setItem(spc2EnrollmentStore,JSON.stringify(saved));
   status.textContent='Application saved. Opening PayPal to finish your recurring subscription. Your membership will activate after payment is confirmed.';

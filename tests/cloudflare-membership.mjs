@@ -77,3 +77,11 @@ test('Cloudflare membership enrollment persists, requires private key, and never
  result=await worker.fetch(request('/api/health'),env);
  assert.equal(result.status,200);
 });
+
+test('self-identified contractors are directed from the Site A application to Site B before any write',async()=>{
+ const env={DB:mockDb(),ASSETS:{fetch:()=>new Response(null,{status:404})}};
+ const request=new Request(base+'/api/join',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({industry:'construction',membership:'essential',constructionProviderType:'contractor'})});
+ const result=await worker.fetch(request,env);
+ assert.equal(result.status,422);assert.equal((await result.json()).site,'/contractor-workspace');assert.equal(env.DB.records.size,0);
+});

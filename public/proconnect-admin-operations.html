@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/dot-admin-operations.css">
 <script src="/dot-admin-operations.js" defer></script>
 <script src="/dot-admin-duties.js" defer></script>
+<script src="/dot-owner-site-b.js" defer></script>
 </head>
 <body>
 <header class="mast">
@@ -28,6 +29,13 @@
     </div>
   </section>
   <div id="workspace" hidden>
+    <details id="owner-site-b">
+      <summary>Construction Site B license applications</summary>
+      <p>Verify the contractor’s license, classifications and expiration before approving. The review note is visible to the applicant.</p>
+      <button id="owner-site-b-refresh" type="button">Load Site B applications</button>
+      <p id="owner-site-b-status" role="status"></p>
+      <div id="owner-site-b-list"></div>
+    </details>
     <section class="card" aria-labelledby="overview-title">
       <div class="section-head"><h2 id="overview-title">Package and operations overview</h2><p id="overview-status" role="status" aria-live="polite"></p></div>
       <dl id="metrics" class="metrics"></dl>

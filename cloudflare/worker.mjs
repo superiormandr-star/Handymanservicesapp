@@ -375,6 +375,8 @@ async function spc2MembershipApi(request,env,url){
    industry=spc2Clean(data.industry,20),tier=spc2Clean(data.membership,20),
    services=spc2Clean(data.services,300),mode=spc2Clean(data.coverageMode,15),
    areas=spc2Clean(mode==='states'?data.coverageStates:data.coverageAreas,400);
+  if(industry==='construction'&&data.constructionProviderType==='contractor')
+   return spc2Json({error:'Licensed contractors apply through Construction Site B.',site:'/contractor-workspace'},422);
   const plan=spc2Plans[industry+'-'+tier],zip=spc2Clean(data.coverageZip,5),radius=Number(data.coverageRadius);
   const locations=areas.split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,25);
   if(!['construction','automotive'].includes(industry)||!plan||business.length<3||city.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||
@@ -641,7 +643,7 @@ export default {
       '':['#customer-account-panel','customer'],
       '/index':['#customer-account-panel','customer'],
       '/pro':['#workspace','professional'],
-      '/contractor-workspace':['#contractor-dashboard','contractor']
+      '/contractor-workspace':['#contractor-membership-actions','contractor']
     }[assetPath];
     const memberEntry=env.DOT_MEMBERSHIP_CENTER==='1'&&request.method==='GET'&&
       (memberPanel||assetPath==='/business-management'||assetPath==='/bid-intelligence');
@@ -664,7 +666,7 @@ export default {
       if(homepage&&env.DOT_CONTRACTOR_APPROVED_TERMS==='1')scripts.push('<p class="customer-note"><a href="/contractor-workspace.html">Construction Site B · Licensed Contractor Services</a></p><script src="/dot-contractor-customer.js" defer></script>');
       if(homepage&&env.DOT_BUSINESS_MANAGEMENT_WORKFLOWS==='1')scripts.push('<p class="customer-note"><a href="/business-management.html">Standalone Business Management Package</a></p>');
       if(assetPath==='/bid-intelligence'&&env.DOT_PER_PROJECT_WORKFLOWS==='1')scripts.push('<p class="bid-wrap"><a href="/dot-per-project.html">Calculate and request a Per Project Bid Desk package</a></p>');
-      if(memberMount)scripts.push('<script src="/dot-member-center-mount.js" defer></script>');
+      if(memberMount&&memberMount[1]!=='contractor')scripts.push('<script src="/dot-member-center-mount.js" defer></script>');
       if(scripts.length||memberEntry){
         const response=await env.ASSETS.fetch(request);
         if(response.ok&&response.headers.get('content-type')?.includes('text/html')){
@@ -672,6 +674,11 @@ export default {
             .on(homepage?'.customer-page-heading':'#bid-intake',{element(el){el.append(scripts.filter(a=>a.startsWith('<p')).join(''),{html:true});}});
           if(memberMount)rewrite.on(memberMount[0],{element(el){
             const role=memberMount[1];
+            // Checkout must run in a top-level tab, not the sandboxed embedded Center.
+            if(role==='contractor'){
+              el.append('<p><a href="/membership-credits?role=contractor">Manage Site B membership, billing &amp; credits</a><br>Use your private contractor key to review available plans, billing or resubscribe.</p>',{html:true});
+              return;
+            }
             el.append('<details data-member-center="'+role+'"><summary>Membership &amp; Credits Center</summary>'+
               '<p><a href="/membership-credits.html?role='+role+'">Open full Membership &amp; Credits Center</a></p></details>',{html:true});
           }});

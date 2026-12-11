@@ -97,8 +97,14 @@ async function fromAI(env,job,images,hasDocuments,routine=false){
  ],max_tokens:500,temperature:0.1});
  return bodyModel(result);
 }
+// Conservative screening: suspected formal procurement stays private for owner review.
+function procurementHold(r,decl){
+ if(r.industry!=='construction')return false;
+ return /\b(?:public works|public procurement|government contract|government project|municipal project|municipal contract|prevailing wage|certified payroll|bid bond|invitation to bid|request for bids|formal procurement|federal contract|state funded|publicly funded)\b/i.test([r.title,r.description,r.category,decl.clarification].join(' ').replace(/[-–]/g,' '));
+}
 async function compute(env,r,ownerEvidence='',permitRoutine=false){
  const decl=JSON.parse(r.declared_json);
+ if(procurementHold(r,decl))return {assessment:{decision:'hold',source:'procurement-screen',flags:['formal-procurement-review'],questions:[],rationale:'Private construction boards exclude public works and formal procurement. Refer to Bids for scope review only.'},overrideState:'needs_info'};
  const db=env.DB;
  const items=await list(db.prepare('SELECT content_type,bytes_base64 FROM spc2_job_attachments WHERE job_id=? ORDER BY id LIMIT 3').bind(r.job_id));
  const photos=items.filter(i=>i.content_type==='image/jpeg'||i.content_type==='image/png'),docs=items.length>photos.length;
@@ -191,6 +197,7 @@ async function autoRouteSiteB(env,r,{assessment,routineDetails:d,measurementsSup
  const entitlement="EXISTS(SELECT 1 FROM dot_customer_entitlements m WHERE m.customer_id=s.account_id AND m.status='active' AND m.period_start<=unixepoch() AND m.period_end>unixepoch())";
  const eligible=!!await db.prepare("SELECT 1 AS active FROM dot_job_screening s WHERE s.job_id=? AND "+entitlement).bind(r.job_id).first();
  const declared=JSON.parse(r.declared_json);
+ if(procurementHold(r,declared))return null;
  const proposal=previewSiteBRoutineRoute({industry:r.industry,assessment,estimateFormat:d.estimateFormat,lowerCents:d.lowerCents,upperCents:d.upperCents,
   scopeSupported:!assessment.flags.length,measurementsSupported,valuationSupported:true,screeningFlags:assessment.flags,
   customerMembershipVerified:true,summaryPrivacyChecked:true,customerVisibilityAuthorized:declared.routineBoardConsent===true});
@@ -217,6 +224,7 @@ async function autoRouteSiteB(env,r,{assessment,routineDetails:d,measurementsSup
 }
 async function finalizeOwnerHandoff(env,r){
  const db=env.DB,a=parseAssessment(r),handoff=a?.ownerHandoff;
+ if(procurementHold(r,JSON.parse(r.declared_json)))return null;
  if(!handoff||r.last_actor!=='owner'||!['handoff_reviewed','handoff_waiting_membership'].includes(r.last_action)||
    !['reviewed','membership_required'].includes(r.state))return null;
  const at=time(), paid="EXISTS(SELECT 1 FROM dot_customer_entitlements m WHERE m.customer_id=s.account_id AND m.status='active' AND m.period_start<=unixepoch() AND m.period_end>unixepoch())";
@@ -240,6 +248,7 @@ async function ownerHandoff(env,r,d){
  if(env.DOT_JOB_RATE_RULES!=='1')return fail('Construction handoff is not available.',503);
  if(r.industry!=='construction'||r.status!=='pending_screening'||!states.has(r.state)||d?.version!==r.version)
   return fail('The unpublished Construction job changed. Refresh to continue.',409);
+ if(procurementHold(r,JSON.parse(r.declared_json)))return fail('Formal procurement or public works cannot be published to Site B. Refer to Bids for review.',422);
  const {laborCents,projectCents,estimateFormat,complexity,materialsSource}=d||{};
  const title=text(d?.title,100),city=text(d?.city,80),scope=text(d?.scope,1200);
  if(d?.privacyReviewed!==true||title.length<3||city.length<2||scope.length<15||

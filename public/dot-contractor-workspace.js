@@ -47,6 +47,26 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
         if(start&&end)display.append(element('br'),element('small',start+' to '+end+' (UTC)'));
       }else display.textContent=data?(active.has(tier)?'Allowance unavailable.':'No active allowance.'):'Sign in to see your verified allowance.';
       card.append(h,price,list,display);
+      const extra=allowance?.standaloneEstimate;
+      if(allowance?.remaining===0&&extra?.currency==='USD'&&
+         Number.isSafeInteger(extra.cents)&&extra.cents>0&&
+         /^[A-Z0-9]{13}$/.test(extra.hostedId)&&
+         ['standard','semi-complex','detailed, itemized'].includes(extra.kind)){
+        const purchase=element('form');
+        purchase.className='contractor-standalone-estimate';
+        purchase.method='post';
+        purchase.action='https://www.paypal.com/ncp/payment/'+extra.hostedId;
+        purchase.target='_blank';
+        purchase.rel='noopener noreferrer';
+        purchase.append(element('h4','One-time '+spec.label+' estimate'));
+        purchase.append(element('p',whole(extra.cents)+' for one '+extra.kind+' estimate within your plan’s project limit. This is a separate service and does not add subscription credits.'));
+        const buy=element('button','Buy Now');
+        buy.type='submit';
+        buy.setAttribute('aria-label','Buy one '+spec.label+' estimate for '+whole(extra.cents)+' (opens PayPal in a new tab)');
+        purchase.append(buy);
+        purchase.append(element('p','After payment, email your receipt number to superiorproconnect@outlook.com to arrange your estimate. Do not email customer contact details or confidential plans.'));
+        card.append(purchase);
+      }
       if(!data){
         const apply=element('a',open?'Create a Site B account':'Apply for license review');apply.href='#contractor-entry';card.append(apply);
       }

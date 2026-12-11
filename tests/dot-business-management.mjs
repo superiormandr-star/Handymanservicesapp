@@ -80,11 +80,14 @@ test('request size and malformed body handled; missing schema fails without a su
   database.close();
 });
 
-test('public page has reach-out only and confirmed price without checkout or unsupported quotas',()=>{
+test('public page keeps scope review separate from the approved checkout and avoids unsupported quotas',()=>{
   const html=readFileSync(new URL('../public/business-management.html',import.meta.url),'utf8');
   assert.match(html,/\$7,000 <span>per month/);
   assert.match(html,/mailto:superiorproconnect@outlook\.com/);
   assert.match(html,/does not place an order, charge you, or activate/);
   assert.match(html,/up to two designated executives/);
-  assert.doesNotMatch(html,/paypal|<form|50 calls|5 bids|100 calls|\$100\b/i);
+  assert.match(html,/paypal\.Buttons/);
+  assert.match(html,/plan_id:'P-7DS43719F4730753VNMNCV4Q'/);
+  assert.match(html,/activation follows payment verification and scope review/i);
+  assert.doesNotMatch(html,/<form|50 calls|5 bids|100 calls|\$100\b/i);
 });

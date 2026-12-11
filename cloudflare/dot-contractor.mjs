@@ -2,6 +2,7 @@ import {allowedDotSiteBRouting,DOT_POLICY_VERSION,dotPolicyAcceptance} from './d
 import { sessionAuthorized } from './opportunity.mjs';
 import { hasDotPrivateContact } from './dot-customer.mjs';
 import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as DOT_CONTRACTOR_TERMS } from '../public/dot-contractor-estimate.mjs';
+import { siteBStandaloneEstimate } from './dot-site-b-standalone-estimate.mjs';
 export { DOT_CONTRACTOR_TERMS };
 // Confirmed package terms. The feature flag still requires coordinated integration release.
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -147,7 +148,9 @@ async function routeCore(request,env,url,suffix){
     const allowances=periods.map(r=>{
       const limit=termsFor(r.tier).limit;
       return {tier:r.tier,limit,used:r.used,remaining:Math.max(0,limit-r.used),
-        periodStart:new Date(r.period_start*1000).toISOString(),periodEnd:new Date(r.period_end*1000).toISOString()};
+        periodStart:new Date(r.period_start*1000).toISOString(),periodEnd:new Date(r.period_end*1000).toISOString(),
+        standaloneEstimate:siteBStandaloneEstimate({tier:r.tier,accountEligible,used:r.used,limit,
+          activePeriods:periods.filter(p=>p.tier===r.tier).length})};
     });
     return json({business:profile.business,state:open?(accountEligible?'ready':'restricted'):profile.review_state,licenseCurrent,accountEligible,tiers:allowances.map(r=>r.tier),allowances,reviewNote:profile.review_note||null});
   }

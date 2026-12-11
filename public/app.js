@@ -336,9 +336,7 @@ function syncConstructionTrack(){
  provider.required=siteA;provider.disabled=!siteA;
  const contractor=siteA&&provider.value==='contractor';
  $('#site-b-application-route').hidden=!contractor;
- const paused=!siteA&&joinForm.elements.membership.value!=='essential';
- joinForm.querySelector('[type=submit]').disabled=contractor||paused;
- if(paused)$('#join-status').textContent='New Automotive Professional and Elite enrollment is temporarily unavailable.';
+ joinForm.querySelector('[type=submit]').disabled=contractor;
 }
 joinForm.elements.industry.addEventListener('change',syncConstructionTrack);
 joinForm.elements.membership.addEventListener('change',syncConstructionTrack);
@@ -350,7 +348,6 @@ joinForm.addEventListener('submit',async e=>{
  if(form.elements.industry.value==='construction'&&form.elements.constructionProviderType.value==='contractor'){
   syncConstructionTrack();return;
  }
- if(form.elements.industry.value==='automotive'&&form.elements.membership.value!=='essential'){syncConstructionTrack();return;}
  status.classList.remove('error');
  status.textContent='Saving your business application…';
  submit.disabled=true;

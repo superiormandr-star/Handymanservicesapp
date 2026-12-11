@@ -1,5 +1,7 @@
 import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './dot-contractor-estimate.mjs';
 
+import { readySiteBExtraEstimate } from './dot-site-b-extra-estimate.mjs';
+
 (() => {
   const $=id=>document.getElementById(id);
   const endpoint='/api/dot/contractor';
@@ -47,6 +49,20 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
         if(start&&end)display.append(element('br'),element('small',start+' to '+end+' (UTC)'));
       }else display.textContent=data?(active.has(tier)?'Allowance unavailable.':'No active allowance.'):'Sign in to see your verified allowance.';
       card.append(h,price,list,display);
+      const extra=readySiteBExtraEstimate(tier,data,allowance);
+      if(extra){
+        const purchase=element('form');
+        purchase.method='post';
+        purchase.action=extra.action;
+        purchase.target='_blank';
+        purchase.rel='noopener noreferrer';
+        const heading=element('p','One extra '+extra.label+' estimate: '+whole(extra.cents)+' (one-time)');
+        const buy=element('button','Buy Now');
+        buy.type='submit';
+        buy.setAttribute('aria-label','Buy one extra '+spec.label+' estimate for '+whole(extra.cents)+' (opens PayPal in a new tab)');
+        purchase.append(heading,buy);
+        card.append(purchase);
+      }
       if(!data){
         const apply=element('a',open?'Create a Site B account':'Apply for license review');apply.href='#contractor-entry';card.append(apply);
       }

@@ -227,3 +227,40 @@ test('The private Manager can calculate all four job types without calling a mod
  const chat=await(await f.call('/api/manager/chat',{headers:owner,body:{prompt:'How many tons of asphalt for 100 ft by 30 ft at 3 inches thick?'}})).json();
  assert.match(chat.reply,/27\.78 cubic yards/);assert.match(chat.reply,/density/);
 });
+
+test('owner handoff waits for verified payment, shows one Site B board, and shares contact only after customer selection',async t=>{
+ const f=fixture(t), h=await f.customer(), now=Math.floor(Date.now()/1000);
+ f.env.DOT_JOB_RATE_RULES='1';f.env.DOT_SITE_B_OPEN_ENROLLMENT='1';
+ const job=await f.post(h,entry({title:'Private customer scope',description:'Replace the paving and concrete in the work area.'}));
+ const endpoint=api+'/jobs/'+job.jobId+'/site-b-handoff';
+ const input={version:1,laborCents:2500000,projectCents:6000000,complexity:'complex',materialsSource:'professional',
+  estimateFormat:'semi-complex',title:'Paving and concrete',city:'Fontana',scope:'Replace paving and concrete in the work area.',privacyReviewed:true};
+ assert.equal((await f.call(endpoint,{headers:h,body:input,status:401})).status,401);
+ assert.equal((await f.call(endpoint,{headers:owner,body:{...input,scope:'Send a bid to private@example.test please.'},status:400})).status,400);
+ const held=await(await f.call(endpoint,{headers:owner,body:input})).json();
+ assert.equal(held.boardKey,'contractor-contractor2');assert.equal(held.job.state,'membership_required');
+ assert.equal(f.conn.prepare('SELECT COUNT(*) n FROM dot_contractor_board_jobs').get().n,0);
+ const acct=f.conn.prepare('SELECT account_id FROM dot_job_screening WHERE job_id=?').get(job.jobId).account_id;
+ f.conn.prepare("INSERT INTO dot_customer_entitlements VALUES(?,?,?,?,'active')").run('handoff-verified-paid-fixture',acct,now-60,now+3600);
+ const {resumePaidSiteBRoutineJobs}=await import('../cloudflare/dot-job-screening.mjs');
+ await Promise.all([resumePaidSiteBRoutineJobs(f.env),resumePaidSiteBRoutineJobs(f.env)]);
+ assert.equal(f.state(job.jobId).state,'published');
+ assert.equal(f.conn.prepare('SELECT COUNT(*) n FROM dot_contractor_board_jobs').get().n,1);
+ async function contractor(tier){
+  const result=await(await f.call('/api/dot/contractor/apply',{body:{business:'Fixture Contractor',email:'pro@example.invalid'},status:201})).json();
+  f.conn.prepare("INSERT INTO dot_contractor_entitlements VALUES(?,?,?,?,?,'active')").run(result.id,result.id,tier,now-60,now+3600);
+  return {'x-contractor-key':result.accessKey};
+ }
+ const matching=await contractor('contractor-contractor2'),other=await contractor('contractor-contractor1');
+ const board='/api/dot/contractor/board/';
+ const visible=await(await f.call(board+'contractor-contractor2',{headers:matching})).json();
+ assert.equal(visible.jobs.length,1);assert.doesNotMatch(JSON.stringify(visible),/private@example.test|Fixture User/);
+ await(await f.call(board+'contractor-contractor2',{headers:other,status:403})).json();
+ const contact='/api/dot/contractor/contact/'+job.jobId;
+ await(await f.call(contact,{headers:matching,status:404})).json();
+ const quotation=await(await f.call(board+'contractor-contractor2/'+job.jobId+'/estimates',{headers:matching,status:201,
+  body:{scope:'Replace paving and concrete as specified.',materials:'Asphalt and concrete',signedBy:'Fixture Contractor',signatureConsent:true,totalCents:6000000}})).json();
+ await(await f.call('/api/dot/contractor/customer/'+job.jobId+'/select',{headers:{'x-customer-key':job.customerKey},body:{estimateId:quotation.estimateId}})).json();
+ assert.equal((await(await f.call(contact,{headers:matching})).json()).contact.email,'private@example.test');
+ await(await f.call(contact,{headers:other,status:404})).json();
+});

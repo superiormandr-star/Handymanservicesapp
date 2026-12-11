@@ -362,6 +362,42 @@
     }
     section.append(controls);
     panel.append(section);
+    if(job.industry==='construction'&&nonterminal)renderSiteBHandoff(panel,job);
+  }
+  function renderSiteBHandoff(panel,job){
+   const detail=text('details'), form=text('form');detail.append(text('summary','Hand off to the matching Site B plan'),
+    text('p','Use this when the app needs your judgment. Confirm the range and anonymous scope; the server chooses one matching board. If the customer still needs membership, the job waits privately.'),form);
+   function field(name,caption,entries){
+    const label=text('label',caption+' '),input=text(entries?'select':'input');
+    input.name=name;input.required=true;
+    if(entries)for(const [v,c] of entries){const o=text('option',c);o.value=v;input.append(o);}
+    label.append(input);form.append(label);return input;
+   }
+   const labor=field('labor','Reviewed labor cost ($)'), amount=field('project','Reviewed total project value ($)');
+   labor.inputMode=amount.inputMode='decimal';
+   field('complexity','Work complexity',[['','Choose'],['basic','Basic'],['complex','More involved']]);
+   field('materialsSource','Materials provider',[['','Choose'],['professional','Professional'],['customer','Customer'],['none','No materials']]);
+   field('estimateFormat','Estimate detail',[['','Choose'],['standard','Standard'],['semi-complex','Scope, labor and materials breakdown'],['detailed-itemized','Detailed itemized']]);
+   field('title','Anonymous board title').maxLength=100;field('city','City only').maxLength=80;field('scope','Anonymous summary').maxLength=1200;
+   const label=text('label'), check=text('input');check.type='checkbox';check.name='privacy';check.required=true;
+   label.append(check,' I verified that no name, street address or contact detail is in the summary.');form.append(label);
+   const submit=text('button','Confirm job handoff','button');submit.type='submit';form.append(submit);
+   form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(actionBusy||locked||selectedId!==job.id)return;
+    const data=Object.fromEntries(new FormData(form)), cents=x=>/^\d{1,8}(?:\.\d{1,2})?$/.test(x)?Math.round(Number(x)*100):null;
+    const laborCents=cents(data.labor),projectCents=cents(data.project);
+    if(!laborCents||!projectCents){jobStatus('Enter verified dollar amounts.');return;}
+    actionBusy=true;submit.disabled=true;
+    try{
+     const result=await api('/jobs/'+encodeURIComponent(job.id)+'/site-b-handoff',{method:'POST',body:{version:job.version,
+      laborCents,projectCents,complexity:data.complexity,materialsSource:data.materialsSource,estimateFormat:data.estimateFormat,title:data.title,city:data.city,scope:data.scope,privacyReviewed:check.checked}});
+     const board='Contractor '+result.boardKey.slice(-1);
+     await refreshJobs();await selectJob(job.id);
+     jobStatus(result.job.state==='membership_required'?'Saved for '+board+'. It will stay private until membership is verified.':'Visible only on the '+board+' board.');
+    }catch(e){if(!locked)jobStatus(e.message);}finally{actionBusy=false;submit.disabled=false;}
+   });
+   panel.append(detail);
   }
   async function submitAction(action,job,note,controls){
     if(actionBusy||selectedId!==job.id||locked)return;

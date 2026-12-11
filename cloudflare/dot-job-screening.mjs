@@ -215,15 +215,64 @@ async function autoRouteSiteB(env,r,{assessment,routineDetails:d,measurementsSup
  const row=out.results?.[0];
  return row?{state:row.state,version:row.version,assessment:parseAssessment(row)}:null;
 }
+async function finalizeOwnerHandoff(env,r){
+ const db=env.DB,a=parseAssessment(r),handoff=a?.ownerHandoff;
+ if(!handoff||r.last_actor!=='owner'||!['handoff_reviewed','handoff_waiting_membership'].includes(r.last_action)||
+   !['reviewed','membership_required'].includes(r.state))return null;
+ const at=time(), paid="EXISTS(SELECT 1 FROM dot_customer_entitlements m WHERE m.customer_id=s.account_id AND m.status='active' AND m.period_start<=unixepoch() AND m.period_end>unixepoch())";
+ const member=await db.prepare("SELECT 1 AS active FROM dot_job_screening s WHERE s.job_id=? AND "+paid).bind(r.job_id).first();
+ if(!member)return r.state==='membership_required'?{state:r.state,version:r.version}:write(db,r,{state:'membership_required',
+  actor:'owner',action:'handoff_waiting_membership',note:'Approved board handoff will resume after verified customer membership.'});
+ const insert=db.prepare("INSERT INTO dot_contractor_board_jobs(job_id,tier,public_title,public_city,public_scope,license_scope,value_cents,routed_at) "+
+  "SELECT s.job_id,?,?,?,?,'general',?,unixepoch() FROM dot_job_screening s JOIN spc2_jobs j ON j.id=s.job_id "+
+  "WHERE s.job_id=? AND s.version=? AND s.state IN ('reviewed','membership_required') AND j.status='pending_screening' "+
+  "AND j.industry='construction' AND s.last_actor='owner' AND s.last_action IN ('handoff_reviewed','handoff_waiting_membership') AND "+paid).
+  bind(handoff.boardKey,handoff.title,handoff.city,handoff.scope,a.projectCents,r.job_id,r.version);
+ const publish=db.prepare("UPDATE dot_job_screening SET state='published',version=version+1,updated_at=?,last_actor='owner',last_action='publish',last_note=? "+
+  "WHERE job_id=? AND version=? AND state IN ('reviewed','membership_required') "+
+  "AND EXISTS(SELECT 1 FROM dot_contractor_board_jobs WHERE job_id=? AND tier=?)").
+  bind(at,'Published only to the chosen Site B board.',r.job_id,r.version,r.job_id,handoff.boardKey);
+ await db.batch([insert,publish]);
+ const updated=await find(db,r.job_id);
+ return updated?.state==='published'?{state:updated.state,version:updated.version}:null;
+}
+async function ownerHandoff(env,r,d){
+ if(env.DOT_JOB_RATE_RULES!=='1')return fail('Construction handoff is not available.',503);
+ if(r.industry!=='construction'||r.status!=='pending_screening'||!states.has(r.state)||d?.version!==r.version)
+  return fail('The unpublished Construction job changed. Refresh to continue.',409);
+ const {laborCents,projectCents,estimateFormat,complexity,materialsSource}=d||{};
+ const title=text(d?.title,100),city=text(d?.city,80),scope=text(d?.scope,1200);
+ if(d?.privacyReviewed!==true||title.length<3||city.length<2||scope.length<15||
+   !Number.isSafeInteger(laborCents)||!Number.isSafeInteger(projectCents)||laborCents<=0||projectCents<laborCents)
+  return fail('Verify the labor and total, scope, and anonymous board summary.');
+ const source=await env.DB.prepare('SELECT customer_private FROM spc2_jobs WHERE id=?').bind(r.job_id).first();
+ if(!source||hasDotPrivateContact({...JSON.parse(source.customer_private),title,city,description:scope}))
+  return fail('Remove names, addresses and contact details from the board summary.');
+ const assessment={decision:'paid',laborCents,projectCents,complexity,materialsSource,flags:[],
+  rationale:'Scope and estimate reviewed by the owner.'};
+ const route=previewSiteBRoutineRoute({industry:r.industry,assessment,estimateFormat,lowerCents:projectCents,upperCents:projectCents,
+  scopeSupported:true,measurementsSupported:true,valuationSupported:true,customerMembershipVerified:true,screeningFlags:[],
+  summaryPrivacyChecked:true,customerVisibilityAuthorized:true});
+ if(route.decision!=='would-route')return fail('No matching Site B plan. Confirm job complexity, estimate detail, materials and project value.',409);
+ const result=await write(env.DB,r,{state:'reviewed',actor:'owner',action:'handoff_reviewed',
+  assessment:JSON.stringify({...assessment,routing:{division:'site-b',boardKey:route.boardKey},
+    ownerHandoff:{boardKey:route.boardKey,title,city,scope}})});
+ if(!result)return fail('The job changed. Refresh to continue.',409);
+ const done=await finalizeOwnerHandoff(env,{...r,state:result.state,version:result.version,last_actor:'owner',last_action:'handoff_reviewed',
+  assessment_json:JSON.stringify(result.assessment)});
+ return done?reply({ok:true,job:done,boardKey:route.boardKey}):fail('The decision was saved but the board handoff needs a retry.',409);
+}
 export async function resumePaidSiteBRoutineJobs(env){
  if((env.DOT_SITE_B_ROUTINE_AI!=='1'&&env.DOT_JOB_RATE_RULES!=='1')||!env.DB)return;
  const rows=await list(env.DB.prepare(jobSql+
-  " WHERE s.state='membership_required' AND s.last_actor='manager' AND s.last_action='blocked_membership' "+
+  " WHERE (s.state='membership_required' AND s.last_actor='manager' AND s.last_action='blocked_membership' "+
   "AND json_type(s.assessment_json,'$.routineResume')='object' AND json_extract(s.declared_json,'$.routineBoardConsent')=1 "+
+  "OR s.state IN ('reviewed','membership_required') AND s.last_actor='owner' AND s.last_action IN ('handoff_reviewed','handoff_waiting_membership') AND json_type(s.assessment_json,'$.ownerHandoff')='object') "+
   "AND EXISTS(SELECT 1 FROM dot_customer_entitlements m WHERE m.customer_id=s.account_id AND m.status='active' AND m.period_start<=unixepoch() AND m.period_end>unixepoch()) "+
   "ORDER BY s.updated_at LIMIT ?").bind(12));
  for(const r of rows){
   try{
+   if(r.last_actor==='owner'){if(env.DOT_JOB_RATE_RULES==='1')await finalizeOwnerHandoff(env,r);continue;}
    const assessment=parseAssessment(r);
    if(assessment?.source==='job-rates'){if(env.DOT_JOB_RATE_RULES!=='1'||selectRate(env,assessment.rateKind)?.version!==assessment.rateVersion)continue;}
    else if(env.DOT_SITE_B_ROUTINE_AI!=='1')continue;
@@ -296,7 +345,7 @@ async function core(request,env,url){
   const r=await list(db.prepare(jobSql+" ORDER BY CASE WHEN s.state IN ('published','rejected') THEN 1 ELSE 0 END,s.updated_at DESC LIMIT 100"));
   return reply({jobs:r.map(pack)});
  }
- const m=suffix.match(/^\/jobs\/([a-f0-9-]{36})(?:\/(assess|publish|request-info|reject|files)(?:\/([a-f0-9-]{36}))?)?$/);
+ const m=suffix.match(/^\/jobs\/([a-f0-9-]{36})(?:\/(assess|publish|site-b-handoff|request-info|reject|files)(?:\/([a-f0-9-]{36}))?)?$/);
  if(!m||!ID.test(m[1])||(m[2]==='files')!==!!m[3])return fail('Not found.',404);
  const action=m[2],r=await find(db,m[1]);
  if(!r)return fail('Not found.',404);
@@ -316,6 +365,7 @@ async function core(request,env,url){
  }
  if(request.method!=='POST'||!action||action==='files')return fail('Method not allowed.',405);
  const data=await body(request);
+ if(action==='site-b-handoff')return ownerHandoff(env,r,data);
  if(!data||!Number.isSafeInteger(data.version)||Object.keys(data).some(k=>!['version','note'].includes(k)))return fail('Send a valid review version.');
  if(data.version!==r.version||!states.has(r.state)||r.status!=='pending_screening')return fail('The job changed. Refresh to continue.',409);
  let result;

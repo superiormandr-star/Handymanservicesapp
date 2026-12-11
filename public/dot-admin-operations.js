@@ -56,11 +56,11 @@
     by('reload-all').hidden=false;
     pageStatus(message);jobStatus('Choose a customer job to begin.');
   }
-  async function api(path,{method='GET',body}={}){
+  async function api(path,{method='GET',body,base=root}={}){
     const generation=workspaceGeneration;
     const headers=method==='POST'?{'content-type':'application/json','x-spc2-session':'1'}:{};
     let response;
-    try{response=await fetch(root+path,{method,headers,body:body&&JSON.stringify(body),credentials:'same-origin',cache:'no-store'});}
+    try{response=await fetch(base+path,{method,headers,body:body&&JSON.stringify(body),credentials:'same-origin',cache:'no-store'});}
     catch{throw new Error('Cannot reach the owner service. Check your connection and try again.');}
     if(generation!==workspaceGeneration){ const err=new Error('Workspace changed.');err.stale=true;throw err; }
     if(response.status===401){lock();const err=new Error('Owner access required.');err.status=401;throw err;}
@@ -365,14 +365,15 @@
     if(job.industry==='construction'&&nonterminal)renderSiteBHandoff(panel,job);
   }
   function renderSiteBHandoff(panel,job){
-   const detail=text('details'), form=text('form');detail.append(text('summary','Hand off to the matching Site B plan'),
-    text('p','Use this when the app needs your judgment. Confirm the range and anonymous scope; the server chooses one matching board. If the customer still needs membership, the job waits privately.'),form);
+   const detail=text('details'), form=text('form');detail.append(text('summary','Hand off to the matching Construction plan'),
+    text('p','Use this when the app needs your judgment. Confirm the range and anonymous scope; the server chooses one matching board in the selected track. If the customer still needs membership, the job waits privately.'),form);
    function field(name,caption,entries){
     const label=text('label',caption+' '),input=text(entries?'select':'input');
     input.name=name;input.required=true;
     if(entries)for(const [v,c] of entries){const o=text('option',c);o.value=v;input.append(o);}
     label.append(input);form.append(label);return input;
    }
+   field('track','Construction track',[['','Choose'],['site-a','Site A handyman scope'],['site-b','Site B larger construction scope']]);
    const labor=field('labor','Reviewed labor cost ($)'), amount=field('project','Reviewed total project value ($)');
    labor.inputMode=amount.inputMode='decimal';
    field('complexity','Work complexity',[['','Choose'],['basic','Basic'],['complex','More involved']]);
@@ -390,9 +391,11 @@
     if(!laborCents||!projectCents){jobStatus('Enter verified dollar amounts.');return;}
     actionBusy=true;submit.disabled=true;
     try{
-     const result=await api('/jobs/'+encodeURIComponent(job.id)+'/site-b-handoff',{method:'POST',body:{version:job.version,
-      laborCents,projectCents,complexity:data.complexity,materialsSource:data.materialsSource,estimateFormat:data.estimateFormat,title:data.title,city:data.city,scope:data.scope,privacyReviewed:check.checked}});
-     const board='Contractor '+result.boardKey.slice(-1);
+     const input={version:job.version,laborCents,projectCents,complexity:data.complexity,materialsSource:data.materialsSource,
+      estimateFormat:data.estimateFormat,title:data.title,city:data.city,scope:data.scope,privacyReviewed:check.checked};
+     const result=data.track==='site-a'?await api('/owner/handoff',{base:'/api/site-a',method:'POST',body:{...input,jobId:job.id,handymanScope:true}}):
+      await api('/jobs/'+encodeURIComponent(job.id)+'/site-b-handoff',{method:'POST',body:input});
+     const board=result.boardKey==='construction-professional'?'Site A Professional':result.boardKey==='construction-elite'?'Site A Elite':'Contractor '+result.boardKey.slice(-1);
      await refreshJobs();await selectJob(job.id);
      jobStatus(result.job.state==='membership_required'?'Saved for '+board+'. It will stay private until membership is verified.':'Visible only on the '+board+' board.');
     }catch(e){if(!locked)jobStatus(e.message);}finally{actionBusy=false;submit.disabled=false;}

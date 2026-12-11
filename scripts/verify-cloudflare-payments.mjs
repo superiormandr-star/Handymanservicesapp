@@ -11,6 +11,7 @@ const deps=createRequire(resolve(process.env.SPC2_VERIFY_TOOLCHAIN||root,'packag
 const {Miniflare,convertV4MiniflareOptions}=deps('miniflare');
 const {build}=deps('esbuild');
 const siteB=process.argv.includes('--site-b');
+const siteA=process.argv.includes('--site-a');
 const openSiteB=process.argv.includes('--open-site-b');
 const ownerToken='synthetic-owner-token-for-isolated-workerd-only',ownerSession='fe'.repeat(32);
 const services={
@@ -57,7 +58,7 @@ const runtimeScript=routine?script.replace(/export\s*\{\s*([^}]+) as default\s*\
  `export default {fetch(r,e,c){return ${name.trim()}.fetch(r,{...e,AI:{run:async()=>(${JSON.stringify(fixtureModel)})}},c);},scheduled(t,e,c){return ${name.trim()}.scheduled(t,e,c);}};`):script;
 if(routine)assert.notEqual(script,runtimeScript,'fixture must install synthetic model');
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixture',modules:true,script:runtimeScript,compatibilityDate:'2026-11-19',
- d1Databases:['DB'],bindings:{SPC2_SUBJECT_RENEWALS:renewal?'1':'0',SPC2_SUBJECT_GENERATIONS:renewal?'1':'0',SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_JOB_SCREENING:screening?'1':'0',DOT_SITE_B_ROUTINE_AI:routine?'1':'0',DOT_CONTRACTOR_APPROVED_TERMS:'1',DOT_SITE_B_OPEN_ENROLLMENT:openSiteB?'1':'0',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
+ d1Databases:['DB'],bindings:{SPC2_SUBJECT_RENEWALS:renewal?'1':'0',SPC2_SUBJECT_GENERATIONS:renewal?'1':'0',SPC2_BILLING_LIFECYCLE:'1',SPC2_SUBJECT_BILLING:'1',DOT_MEMBERSHIP_CENTER:'1',DOT_CUSTOMER_WORKFLOWS:'1',DOT_JOB_SCREENING:screening?'1':'0',DOT_SITE_B_ROUTINE_AI:routine?'1':'0',DOT_CONTRACTOR_APPROVED_TERMS:'1',DOT_SITE_A_BOARDS:siteA?'1':'0',DOT_SITE_B_OPEN_ENROLLMENT:openSiteB?'1':'0',SPC2_SERVICE_SUBJECT_BILLING:service?'1':'0',DOT_SERVICE_PURCHASER_IDENTITY:service?'1':'0',
    OPPORTUNITY_OWNER_TOKEN:ownerToken,DOT_CUSTOMER_JOB_KEY_SECRET:'a4'.repeat(32),PAYPAL_CLIENT_ID:'fake',PAYPAL_CLIENT_SECRET:'fake',PAYPAL_WEBHOOK_ID:'fake',PAYPAL_ENVIRONMENT:'live'},
  outboundService:async req=>{
   const u=new URL(req.url);
@@ -81,6 +82,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'payment-fixtur
 try{
  const base=(await mf.ready).origin,db=await mf.getD1Database('DB','payment-fixture');
  const schema=['schema','membership-schema','dot-customer','dot-customer-entitlements','dot-contractor','dot-membership-center','spc2-billing-bindings','spc2-subject-billing','spc2-subject-entitlements','dot-service-purchaser'];
+ if(siteA)schema.push('dot-site-a-workflows');
  if(screening)schema.push('dot-job-screening');
  if(routine)schema.push('dot-site-b-routine-routing');
  if(siteOption)schema.push('owner-session-schema');
@@ -208,6 +210,13 @@ print(json.dumps(statements))`;
  }
  const membership=dashboardModel.memberships[0];
  assert.equal(membership.paidThroughAt,new Date(Math.floor(Date.parse(end)/1000)*1000).toISOString());
+ if(siteA){
+  const row=await db.prepare('SELECT included_units,period_end FROM dot_member_credit_periods WHERE membership_id=?').bind(membership.id).first();
+  assert.equal(row.included_units,7);assert.equal(row.period_end,Math.floor(Date.parse(end)/1000));
+  const board=await fetch(base+'/api/site-a/board',{headers:{'x-membership-key':key}});
+  assert.equal(board.status,200,await board.clone().text());
+  assert.equal((await board.json()).remaining,7);
+ }
  assert.equal(membership.actions.cancel,!professional);
 
  if(siteB){

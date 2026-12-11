@@ -264,3 +264,52 @@ test('owner handoff waits for verified payment, shows one Site B board, and shar
  assert.equal((await(await f.call(contact,{headers:matching})).json()).contact.email,'private@example.test');
  await(await f.call(contact,{headers:other,status:404})).json();
 });
+
+test('Site A uses exactly one matching board, caps eight attempts at seven, releases contact only to winner',async t=>{
+ const f=fixture(t); f.env.DOT_SITE_A_BOARDS='1';
+ for(const n of ['spc2-billing-bindings','dot-membership-center','dot-site-a-workflows'])f.conn.exec(readFileSync(new URL('../cloudflare/'+n+'.sql',import.meta.url),'utf8'));
+ const h=await f.customer(),now=Math.floor(Date.now()/1000),lastJobs=[];
+ const join=(tier,raw)=>{
+  const account=crypto.randomUUID(),m=crypto.randomUUID(),p=crypto.randomUUID();
+  f.conn.prepare("INSERT INTO spc2_applications(id,business,email,city,industry,tier,services_json,coverage_mode,coverage_json,access_hash,status,payment_status) VALUES(?,?,?,?,'construction',?,?,?, ?,?,'active','confirmed')")
+   .run(account,'Fixture '+tier,'pro@example.invalid','Fontana',tier,'["Repair"]','cities','{}',sha(raw));
+  f.conn.prepare("INSERT INTO spc2_billing_bindings(application_id,membership_id,subject_role,subject_id,package_key,created_at) VALUES(?,?,'professional',?,?,?)").run(account,m,account,'construction-'+tier,now);
+  f.conn.prepare("INSERT INTO dot_member_subscriptions(id,subject_role,subject_id,package_key,package_label,monthly_cents,status,paid_through_at,verified_at,credit_mode) VALUES(?,'professional',?,?,?,?, 'active',?,?,'ledger')")
+   .run(m,account,'construction-'+tier,tier,8000,now+3600,now);
+  f.conn.prepare("INSERT INTO dot_member_credit_periods VALUES(?,?,?,?,?,?,?)").run(p,m,now-60,now+3600,now+3600,7,0);
+  return {'x-membership-key':raw};
+ };
+ const pro=join('professional','a1'.repeat(32)),elite=join('elite','b2'.repeat(32)),essential=join('essential','c3'.repeat(32));
+ for(let i=0;i<9;i++)lastJobs.push(await f.post(h,entry({title:'Fixture repair '+i})));
+ const handoff=(job,price)=>f.call('/api/site-a/owner/handoff',{headers:owner,body:{jobId:job.jobId,version:1,handymanScope:true,privacyReviewed:true,
+  laborCents:iLabor(price),projectCents:price,complexity:price>50000?'complex':'basic',materialsSource:'customer',
+  title:'Handyman repair',city:'Fontana',scope:'Replace and reset trim in marked rooms.'}});
+ function iLabor(price){return Math.min(price,20000);}
+ const eliteRoute=await(await handoff(lastJobs[8],1200000)).json();
+ assert.equal(eliteRoute.boardKey,'construction-elite');
+ assert.equal(eliteRoute.job.state,'membership_required');
+ const a=f.conn.prepare("SELECT account_id FROM dot_job_screening WHERE job_id=?").get(lastJobs[8].jobId).account_id;
+ f.conn.prepare("INSERT INTO dot_customer_entitlements VALUES(?,?,?,?,'active')").run('site-a-paid-fixture',a,now-60,now+3600);
+ const {resumeSiteAJobs}=await import('../cloudflare/dot-site-a-workflows.mjs');await resumeSiteAJobs(f.env);
+ assert.equal(f.state(lastJobs[8].jobId).state,'published');
+ for(const job of lastJobs.slice(0,8))assert.equal((await(await handoff(job,20000)).json()).boardKey,'construction-professional');
+ const board='/api/site-a/board';
+ const pboard=await(await f.call(board,{headers:pro})).json(), eboard=await(await f.call(board,{headers:elite})).json();
+ assert.deepEqual(pboard.jobs.map(x=>x.id).sort(),lastJobs.slice(0,8).map(x=>x.jobId).sort());
+ assert.deepEqual(eboard.jobs.map(x=>x.id),[lastJobs[8].jobId]);
+ assert.equal(pboard.remaining,7);assert.doesNotMatch(JSON.stringify(pboard),/private@example.test|Fixture User/);
+ await(await f.call(board,{headers:essential,status:403})).json();
+ const quote={amountCents:20000,scope:'Reset and finish trim at the listed rooms.',materials:'Customer supplies',signature:'Fixture Pro',lawfulWork:true};
+ const submit=(job,status,headers=pro,body=quote)=>f.call(board+'/'+job.jobId+'/estimate',{headers,body,status});
+ await(await submit(lastJobs[0],400,pro,{...quote,amountCents:500001})).json();
+ await(await submit(lastJobs[0],409,elite)).json();
+ const first=await(await submit(lastJobs[0],201)).json();
+ for(const job of lastJobs.slice(1,7))await(await submit(job,201)).json();
+ await(await submit(lastJobs[7],409)).json();
+ assert.equal((await(await f.call(board,{headers:pro})).json()).remaining,0);
+ const job=lastJobs[0],contact='/api/site-a/contact/'+job.jobId;
+ await(await f.call(contact,{headers:pro,status:404})).json();
+ await(await f.call('/api/site-a/customer/'+job.jobId+'/select',{headers:{'x-customer-key':job.customerKey},body:{estimateId:first.estimateId}})).json();
+ assert.equal((await(await f.call(contact,{headers:pro})).json()).contact.email,'private@example.test');
+ await(await f.call(contact,{headers:elite,status:404})).json();
+});

@@ -286,6 +286,8 @@ export async function managerApi(request,env) {
     if (!account) return error(memberPath ? 'Member access required.' : 'Owner sign-in required.',401);
     if (account.denied) return error('An active and eligible construction membership is required.',403);
     const route = memberPath ? path.slice(path.indexOf('/',9)) : path;
+    if (env.DOT_SITE_A_BOARDS==='1'&&memberPath&&account.industry==='construction'&&['professional','elite'].includes(account.tier)&&
+      !get&&route==='/estimates')return error('Submit Site A estimates on the matching Site A job board. Opening or drafting a job does not use an estimate.',409);
     if (route === '/session' && get) return json({service:account.service});
     if (route === '/construction-calculator') {
       if(memberPath||account.service!=='owner')return error('Owner access required.',403);

@@ -10,16 +10,17 @@ export async function prepareBillingProjection(db, applicationId, verified) {
  !["active","pending","past_due","suspended","canceled","expired"].includes(verified.status)) throw new Error("Invalid verified billing state");
  return [db.prepare(`INSERT INTO dot_member_subscriptions
  (id,subject_role,subject_id,package_key,package_label,monthly_cents,status,next_billing_at,paid_through_at,verified_at,credit_mode)
- SELECT ?,?,?,?,?,?,?,?,?,?,'unknown' WHERE changes()=1
+ SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE changes()=1
  ON CONFLICT(id) DO UPDATE SET status=excluded.status, monthly_cents=excluded.monthly_cents,
- next_billing_at=excluded.next_billing_at, paid_through_at=excluded.paid_through_at, verified_at=excluded.verified_at
+ next_billing_at=excluded.next_billing_at, paid_through_at=excluded.paid_through_at, verified_at=excluded.verified_at,
+ credit_mode=CASE WHEN excluded.credit_mode='ledger' THEN 'ledger' ELSE dot_member_subscriptions.credit_mode END
  WHERE dot_member_subscriptions.subject_role=excluded.subject_role
  AND dot_member_subscriptions.subject_id=excluded.subject_id
  AND dot_member_subscriptions.package_key=excluded.package_key
  AND excluded.verified_at>=dot_member_subscriptions.verified_at`).bind(
  binding.membership_id,binding.subject_role,binding.subject_id,binding.package_key,
  verified.packageLabel,verified.monthlyCents,verified.status,seconds(verified.nextBillingAt),
- seconds(verified.paidThroughAt),seconds(verified.verifiedAt))];
+ seconds(verified.paidThroughAt),seconds(verified.verifiedAt),verified.siteACreditMode===true?'ledger':'unknown')];
 }
 
 // Executed after event insertion in the same D1 transaction. changes() admits

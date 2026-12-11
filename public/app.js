@@ -39,7 +39,7 @@ constructionIntro.innerHTML=`
   <article class="construction-choice">
    <p>CONSTRUCTION SITE A</p><h3>Handyman Services</h3>
    <p>For handyman providers taking on repairs and routine maintenance.</p>
-   <ul aria-label="Site A monthly plans"><li><span>Essential</span><strong>$39</strong></li><li><span>Professional</span><strong>$80</strong></li><li><span>Elite</span><strong>$149</strong></li></ul>
+   <ul aria-label="Site A monthly plans"><li><span>Essential</span><strong>$39</strong></li><li><span>Professional<small> · 7 estimates · up to $5,000 per job</small></span><strong>$80</strong></li><li><span>Elite<small> · 7 estimates · up to $15,000 per job</small></span><strong>$149</strong></li></ul>
    <a class="btn btn-outline" href="#construction-memberships">View Site A plans</a>
   </article>
   <article class="construction-choice">

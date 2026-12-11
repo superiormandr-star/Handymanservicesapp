@@ -43,21 +43,19 @@
       "foundingPrice": "80.00",
       "regularPrice": "80.00",
       "features": [
-        "Enhanced business profile, one-click contact and up to 10 AI-assisted estimate drafts per month for review."
+        "Seven included, non-itemized estimates per monthly billing cycle. Access only to the Professional Site A board for jobs up to $5,000 per project.",
+        "Enhanced business profile and one-tap contact."
       ],
-      "featuresStatus": "retained-existing-directory-copy; complete-industry-definition-pending",
+      "featuresStatus": "owner-approved-site-a-board-and-allowance",
       "checkoutUrl": "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-1VM79900PL768641SNL5E7KA",
       "paypalPlanId": "P-1VM79900PL768641SNL5E7KA",
       "checkoutEnabled": true,
       "verificationStatus": "PayPal smart-link mapped from owner dashboard screenshots; provider billing amount and renewal terms not independently verified",
       "priceSource": "Owner-approved monthly rate 2026-11-15; PayPal provider rate not independently verified",
-      "description": null,
-      "eligibility": null,
-      "usageLimits": null,
+      "description": "Seven included, non-itemized estimates per monthly billing cycle. Access only to the Professional Site A board for jobs up to $5,000 per project.",
+      "eligibility": "Verified paid membership for this exact Site A board. Professionals are responsible for authorization to perform the work.",
+      "usageLimits": "Seven submitted estimates per monthly billing cycle; browsing and drafting do not consume estimates.",
       "missingApprovedDetails": [
-        "Complete service description",
-        "Customer eligibility and restrictions",
-        "Complete industry-specific package definition and usage limits",
         "Confirm exact plan billing amount, billing cycle, founding eligibility, and verified server-side payment activation"
       ],
       "activationEnabled": false,
@@ -74,21 +72,20 @@
       "intervalCount": 1,
       "foundingPrice": "149.00",
       "regularPrice": "149.00",
-      "features": [],
-      "featuresStatus": "missing-approved-definition",
+      "features": [
+        "Seven included, non-itemized estimates per monthly billing cycle. Access only to the Elite Site A board for jobs up to $15,000 per project.",
+        "For higher project limits, compare Site B Contractor plans."
+      ],
+      "featuresStatus": "owner-approved-site-a-board-and-allowance",
       "checkoutUrl": "https://www.paypal.com/webapps/billing/plans/subscribe?plan_id=P-1JG93932CP734950ANL5F2DI",
       "paypalPlanId": "P-1JG93932CP734950ANL5F2DI",
       "checkoutEnabled": true,
       "verificationStatus": "PayPal smart-link mapped from owner dashboard screenshots; provider billing amount and renewal terms not independently verified",
       "priceSource": "Owner-approved monthly rate 2026-11-15; PayPal provider rate not independently verified",
-      "description": null,
-      "eligibility": null,
-      "usageLimits": null,
+      "description": "Seven included, non-itemized estimates per monthly billing cycle. Access only to the Elite Site A board for jobs up to $15,000 per project.",
+      "eligibility": "Verified paid membership for this exact Site A board. Professionals are responsible for authorization to perform the work.",
+      "usageLimits": "Seven submitted estimates per monthly billing cycle; browsing and drafting do not consume estimates.",
       "missingApprovedDetails": [
-        "Complete service description",
-        "Customer eligibility and restrictions",
-        "Included features and benefits",
-        "Estimate and usage limits",
         "Confirm exact plan billing amount, billing cycle, founding eligibility, and verified server-side payment activation"
       ],
       "activationEnabled": false,

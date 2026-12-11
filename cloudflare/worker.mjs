@@ -1,3 +1,5 @@
+import {dotSiteAApi,resumeSiteAJobs} from './dot-site-a-workflows.mjs';
+import { SITE_A_TERMS,prepareVerifiedSiteACredits } from './dot-site-a-policy.mjs';
 import {startSubjectResubscription} from './spc2-subject-renewal-transport.mjs';
 import {supportsSubjectResubscription, ownedLatestSubjectGeneration, lookupExactSubjectGeneration,
  currentSubjectGenerationPredicate,latestSubjectGenerationPredicate,historicalSubjectGenerationPredicate} from './spc2-subject-renewal.mjs';
@@ -503,7 +505,7 @@ async function spc2MembershipApi(request,env,url){
  const now=Date.now(),at=new Date(now).toISOString();
  let active=!bad&&spc2SubscriptionPaid(subscription,plan);
  let paymentStatus=active?'confirmed':bad?'stopped':'awaiting_confirmed_payment',status=active?'active':'pending';
- let projection=[],cursor=null,saleRecord=null;
+ let projection=[],cursor=null,saleRecord=null,siteACredits=null;
  if(env.SPC2_BILLING_LIFECYCLE==='1'){
   try{
    const eventAt=Date.parse(event.create_time||'');
@@ -523,16 +525,17 @@ async function spc2MembershipApi(request,env,url){
    active=lifecycle.active;
    status=active?'active':'pending';
    paymentStatus=active?'confirmed':lifecycle.review?'awaiting_confirmed_payment':'stopped';
-   projection=await prepareBillingProjection(env.DB,application.id,{packageKey:plan.industry+'-'+plan.tier,packageLabel:plan.industry+' '+plan.tier,monthlyCents:Math.round(Number(plan.amount)*100),status:held?'suspended':lifecycle.status,nextBillingAt:Number.isFinite(next)?next:null,paidThroughAt:lifecycle.paidThroughAt,verifiedAt:now});
+   projection=await prepareBillingProjection(env.DB,application.id,{packageKey:plan.industry+'-'+plan.tier,packageLabel:plan.industry+' '+plan.tier,siteACreditMode:env.DOT_SITE_A_BOARDS==='1'&&Object.hasOwn(SITE_A_TERMS,plan.industry+'-'+plan.tier),monthlyCents:Math.round(Number(plan.amount)*100),status:held?'suspended':lifecycle.status,nextBillingAt:Number.isFinite(next)?next:null,paidThroughAt:lifecycle.paidThroughAt,verifiedAt:now});
    if(projection.length!==1)return spc2Error('Membership projection unavailable',503);
    if(cycle&&active)saleRecord=prepareVerifiedSaleRecord(env.DB,{subscriptionId:id,eventId:event.id,membershipId:binding.membership_id,receipt:cycle.receipt});
+   if(cycle&&active&&env.DOT_SITE_A_BOARDS==='1')siteACredits=prepareVerifiedSiteACredits(env.DB,{membershipId:binding.membership_id,subscriptionId:id,eventId:event.id,packageKey:plan.industry+'-'+plan.tier,cycle});
   }catch{return spc2Error('Membership lifecycle verification unavailable',503)}
  }
  try{
   const log=env.DB.prepare('INSERT OR IGNORE INTO spc2_membership_webhook_events(id,subscription_id,event_type,created_at) VALUES(?,?,?,?)').bind(event.id,id,event.event_type,at);
   const store=env.DB.prepare('UPDATE spc2_applications SET paypal_subscription_id=?,payment_status=?,status=?,updated_at=? WHERE id=? AND changes()=1')
     .bind(id,paymentStatus,status,at,application.id);
-  const result=await env.DB.batch(cursor?[log,cursor,...projection,store,...(saleRecord?[saleRecord]:[])]:[log,store]);
+  const result=await env.DB.batch(cursor?[log,cursor,...projection,store,...(saleRecord?[saleRecord]:[]),...(siteACredits?[siteACredits]:[])]:[log,store]);
   if(result[0]?.meta?.changes===0)return spc2Json({received:true,duplicate:true});
   if(cursor&&result[1]?.meta?.changes===0)return spc2Json({received:true,activation:'unchanged'});
  }catch{return spc2Error('Subscription update could not be saved',503)}
@@ -564,6 +567,7 @@ async function spc2PublicDirectoryApi(request,env,url){
 // Never return fake success for job submissions, payments or membership activation.
 export default {
   async scheduled(event,env,ctx) {
+    if(env.DOT_SITE_A_BOARDS==='1')ctx.waitUntil(resumeSiteAJobs(env).catch(()=>{}));
     if(env.DOT_SITE_B_ROUTINE_AI==='1'||env.DOT_JOB_RATE_RULES==='1')ctx.waitUntil(resumePaidSiteBRoutineJobs(env).catch(()=>{}));
     if(env.DOT_DAILY_OPERATIONS_ENABLED==='1'||env.DOT_DAILY_OPERATIONS_ENABLED==='true'){
       const now=new Date(event.scheduledTime);
@@ -600,6 +604,7 @@ export default {
     }
     { const result=await dotMembershipCenterApi(request,env,url,spc2CancelMembership,spc2PaymentConfig(env)?(req,state,id)=>spc2SubjectResubscribe(req,state,new URL(req.url),id):undefined,spc2PaymentConfig(env)?spc2Plans:undefined); if(result)return result; }
     { const result=await dotJobScreeningApi(request,env,url,ctx); if(result)return result; }
+    { const result=await dotSiteAApi(request,env,url);if(result)return result; }
     { const result=await dotDivisionSelectionApi(request,env,url); if(result)return result; }
     { const result=await dotEstimateFeedbackApi(request,env,url); if(result)return result; }
     { const result = await opportunityApi(request,env); if(result)return result; }
@@ -667,6 +672,7 @@ export default {
       if(homepage&&env.DOT_DIVISION_SELECTION==='1'&&env.DOT_JOB_SCREENING==='1'&&env.DOT_MANAGER_DUTIES==='1'&&env.SPC2_BILLING_LIFECYCLE==='1')scripts.push('<script src="/dot-division-selection.js" defer></script>');
       if(homepage&&env.DOT_MANAGER_DUTIES==='1')scripts.push('<script src="/dot-policy-acceptance.js" defer></script>');
       if((homepage||assetPath==='/contractor-workspace')&&env.DOT_ESTIMATE_FEEDBACK==='1')scripts.push('<script src="/dot-estimate-feedback.js" defer></script>');
+      if(homepage&&env.DOT_SITE_A_BOARDS==='1')scripts.push('<script src="/dot-site-a-customer.js" defer></script>');
       if(homepage&&divisionFeedback)scripts.push('<script src="/dot-division-estimate-feedback.js" defer></script>');
       if(siteBDuties)scripts.push('<script src="/dot-policy-acceptance.js" defer></script>');
       if(homepage&&(env.DOT_CUSTOMER_WORKFLOWS==='1'||env.DOT_JOB_SCREENING==='1'))scripts.push('<script src="/dot-customer-form.js" defer></script>');

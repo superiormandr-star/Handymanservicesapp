@@ -24,11 +24,15 @@
 </div>
 <section id="onboarding" class="card intake">
 <h2>Start with a scope review</h2>
-<p>Tell us what you want monitored and which business tools you already use. We’ll first confirm scope and which connections can be supported. Requesting a review does not place an order, charge you, or activate the package. Online enrollment and automated delivery are not available on this page.</p>
+<p>Tell us what you want monitored and which business tools you already use. We’ll first confirm scope and which connections can be supported. Requesting a review does not place an order, charge you, or activate the package. You can subscribe using PayPal below. Service activation follows payment verification and scope review.</p>
 <a class="button" href="mailto:superiorproconnect@outlook.com?subject=Business%20Management%20Package%20-%20Scope%20Review&amp;body=Business%20name%3A%0AWhat%20you%20want%20monitored%3A%0ACurrent%20tools%20%28names%20only%29%3A%0A">Email a scope-review request</a>
-<p class="note">Please don’t include passwords, personal records, or confidential documents.</p>
+<div id="premium-paypal" aria-label="Business Management Package, $7,000 per month"></div><p id="premium-status" role="status"></p><p class="note">Please don’t include passwords, personal records, or confidential documents.</p>
 </section>
 </main>
 <footer><strong>Superior ProConnect Network</strong><p>Where Resources Find Their Source.</p></footer>
+<script src="https://www.paypal.com/sdk/js?client-id=BAAH669kl0OdraZTYm0V8vmdY8XU8WhpzlVoxh89MYv8nkEGRyyyUhe6A-hL8YEs9olvwFF6B02lgDLots&amp;vault=true&amp;intent=subscription"></script>
+<script>
+(function(){const status=document.getElementById('premium-status');if(!window.paypal||!paypal.Buttons){status.textContent='PayPal unavailable. Please request a scope review.';return;}try{const buttons=paypal.Buttons({style:{shape:'pill',color:'gold',layout:'horizontal',label:'subscribe'},createSubscription:function(data,actions){return actions.subscription.create({plan_id:'P-7DS43719F4730753VNMNCV4Q'});},onApprove:function(data){status.textContent='Subscription received: '+data.subscriptionID+'. Contact us for payment verification and onboarding.';},onCancel:function(){status.textContent='Checkout cancelled.';},onError:function(){status.textContent='Checkout unavailable. Please request a scope review.';}});if(buttons.isEligible())buttons.render('#premium-paypal').catch(function(){status.textContent='Checkout unavailable. Please request a scope review.';});else status.textContent='Checkout unavailable on this device.';}catch(e){status.textContent='Checkout unavailable. Please request a scope review.';}})();
+</script>
 </body>
 </html>

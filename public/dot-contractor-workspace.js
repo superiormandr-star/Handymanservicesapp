@@ -38,7 +38,7 @@ import { calculateContractorWorksheet, CONTRACTOR_PACKAGES as specs } from './do
       const h=element('h3',spec.label);
       const price=element('p');price.append(element('strong',whole(spec.price)),document.createTextNode(' / month'));
       const list=element('ul');
-      for(const feature of ['Up to '+whole(spec.cap)+' per project',spec.estimates+' per billing period',...spec.features])list.append(element('li',feature));
+      for(const feature of ['Maximum total project value: '+whole(spec.cap)+' per project',spec.estimates+' per monthly billing period',...spec.features,'Access to this membership’s private construction board only',tier===C3?'Customer-facing itemized costs; optional schedule and signed scope':'Customer-facing non-itemized total, signed scope and materials; worksheet rows remain private','Viewing jobs and downloading drafts do not consume an estimate; submitting a signed estimate uses one allowance','No public works, formal bid packages, engineering or guaranteed jobs','Separate one-time estimate purchases do not replenish monthly credits'])list.append(element('li',feature));
       const allowance=active.has(tier)?allowances.find(a=>a.tier===tier&&[a.used,a.limit,a.remaining].every(n=>Number.isInteger(n)&&n>=0)):null;
       const display=element('p');display.className='contractor-allowance';
       if(allowance){

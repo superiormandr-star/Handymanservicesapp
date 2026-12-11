@@ -70,7 +70,7 @@ automotiveIntro.className='construction-overview';
 automotiveIntro.innerHTML=`
  <div class="construction-lead">
   <img class="approved-logo" src="/logos/Superior_Automotive_Network.jpg" alt="Superior ProConnect Automotive Network logo" width="132" height="132"/>
-  <div><p class="construction-kicker">Superior ProConnect • Automotive</p><h3>Connect with automotive service professionals.</h3><p>Post an automotive service request for free, choose how many private estimates to receive, and select a professional. Business profiles and published reviews remain available.</p></div>
+  <div><p class="construction-kicker">Superior ProConnect • Automotive</p><h3>Connect with automotive service professionals.</h3><p>Post an eligible automotive service request, choose how many private estimates to receive, and select a professional. Business profiles and published reviews remain available.</p></div>
  </div>
  <div class="construction-actions"><a class="btn btn-primary" href="#customers">Post an Automotive Job</a><a class="btn btn-outline" href="#advertise">Join as an Automotive Pro</a></div>
  <h3 class="construction-subheading">Explore automotive services</h3>
@@ -336,9 +336,12 @@ function syncConstructionTrack(){
  provider.required=siteA;provider.disabled=!siteA;
  const contractor=siteA&&provider.value==='contractor';
  $('#site-b-application-route').hidden=!contractor;
- joinForm.querySelector('[type=submit]').disabled=contractor;
+ const paused=!siteA&&joinForm.elements.membership.value!=='essential';
+ joinForm.querySelector('[type=submit]').disabled=contractor||paused;
+ if(paused)$('#join-status').textContent='New Automotive Professional and Elite enrollment is temporarily unavailable.';
 }
 joinForm.elements.industry.addEventListener('change',syncConstructionTrack);
+joinForm.elements.membership.addEventListener('change',syncConstructionTrack);
 joinForm.elements.constructionProviderType.addEventListener('change',syncConstructionTrack);
 syncConstructionTrack();
 joinForm.addEventListener('submit',async e=>{
@@ -347,6 +350,7 @@ joinForm.addEventListener('submit',async e=>{
  if(form.elements.industry.value==='construction'&&form.elements.constructionProviderType.value==='contractor'){
   syncConstructionTrack();return;
  }
+ if(form.elements.industry.value==='automotive'&&form.elements.membership.value!=='essential'){syncConstructionTrack();return;}
  status.classList.remove('error');
  status.textContent='Saving your business application…';
  submit.disabled=true;

@@ -35,7 +35,21 @@ constructionIntro.innerHTML=`
   <img class="approved-logo" src="/logos/Superior_Construction_Network.jpg" alt="Superior ProConnect Construction Network logo" width="132" height="132"/>
   <div><p class="construction-kicker">Superior ProConnect • Construction</p><h3>Find help for your next project.</h3><p>Post a construction or home-service job, receive the private estimates you authorize, and choose whom to hire. You can also browse listed professional profiles and published reviews.</p></div>
  </div>
- <div class="construction-actions"><a class="btn btn-primary" href="#customers">Post a Construction Job</a><a class="btn btn-outline" href="#advertise">Site A: Handyman Services</a><a class="btn btn-navy" href="/contractor-workspace">Site B: Licensed Contractors</a></div>
+ <section class="construction-chooser" aria-label="Choose a construction membership">
+  <article class="construction-choice">
+   <p>CONSTRUCTION SITE A</p><h3>Handyman Services</h3>
+   <p>For handyman providers taking on repairs and routine maintenance.</p>
+   <ul aria-label="Site A monthly plans"><li>Essential <strong>$39</strong></li><li>Professional <strong>$80</strong></li><li>Elite <strong>$149</strong></li></ul>
+   <a class="btn btn-outline" href="#construction-memberships">View Site A plans</a>
+  </article>
+  <article class="construction-choice">
+   <p>CONSTRUCTION SITE B</p><h3>Licensed Contractor Jobs</h3>
+   <p>For licensed contractors taking on construction and remodeling projects.</p>
+   <ul aria-label="Site B monthly plans"><li>Contractor 1 <strong>$950</strong></li><li>Contractor 2 <strong>$3,500</strong></li><li>Contractor 3 <strong>$10,000</strong></li></ul>
+   <a class="btn btn-navy" href="/contractor-workspace">View Site B plans</a>
+  </article>
+ </section>
+ <div class="construction-actions"><a class="btn btn-primary" href="#customers">Post a Construction Job</a></div>
  <h3 class="construction-subheading">Explore construction services</h3>
  <div class="construction-services">
   <span>Remodeling</span><span>Kitchen &amp; Bathroom</span><span>Flooring</span><span>Drywall</span><span>Painting</span><span>Home Repairs</span><span>Patios &amp; Decks</span><span>Property Maintenance</span>
@@ -112,6 +126,15 @@ function route(){
   $('#customer-post-area').hidden=isPrivateJob;
   $('#customer-job-dashboard').hidden=!isPrivateJob;
   if(isPrivateJob)showPrivateJob();
+ }
+ if(hash==='#construction-memberships'){
+  const heading=$('#construction-plans-heading');
+  if(heading){
+   heading.setAttribute('tabindex','-1');
+   heading.focus({preventScroll:true});
+   heading.scrollIntoView({block:'center'});
+   return;
+  }
  }
  window.scrollTo({top:0,behavior:'instant'});
 }

@@ -164,6 +164,14 @@ async function showPrivateJob(){
    item.remainingSlots+' slot(s) available or reserved · '+item.status.toUpperCase();
   const node=$('#customer-job-bids');
   node.innerHTML=renderPrivateEstimateCards(item);
+  if(window.dotDivisionFeedback){
+   const panel=document.createElement('section');
+   node.append(panel);
+   window.dotDivisionFeedback.mountCustomer(panel,id,()=> {
+    const current=privateJobPath();
+    return current?.[1]===id ? current[2] : '';
+   });
+  }
   if(item.selectedProfessional)node.innerHTML+='<p class="customer-selected"><strong>You selected: '+escapeHtml(item.selectedProfessional.name)+'</strong><br>'+
    escapeHtml(item.selectedProfessional.phone||'No phone listed')+'<br>'+
    (item.selectedProfessional.website?'<a href="'+escapeHtml(item.selectedProfessional.website)+'" rel="noopener noreferrer" target="_blank">Professional website</a>':'')+
@@ -195,7 +203,7 @@ $('#customer-job-form').addEventListener('submit',async event=>{
   const response=await api('/api/jobs',{method:'POST',headers:accountKey?{'x-customer-account':accountKey}:{},body:JSON.stringify({...fields,attachments,consent:form.elements.consent.checked,rulesAccepted:form.elements.rulesAccepted.checked})});
   if(!response.jobId||!response.customerKey)throw Error('Job link was not returned. Please contact the owner before posting again.');
   form.reset();location.hash='#my-job/'+response.jobId+'/'+response.customerKey;
-  jobMessage('Posted. Save your private job link.');
+  jobMessage(response.status==='pending_screening'?'Submitted for screening. Your job is not public yet. Save your private job link.':'Posted. Save your private job link.');
  }catch(err){jobMessage(err.message,true)}
  finally{button.disabled=false}
 });

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#071a35">
+<title>Business Management Intake | Superior ProConnect Network</title>
+<link rel="stylesheet" href="/business-management.css">
+<script src="/business-management-owner.js" defer></script>
+</head>
+<body>
+<header class="mast"><a class="brand" href="/"><img src="/logos/Superior_ProConnect_Master.jpg" width="52" height="52" alt=""><span>Superior ProConnect Network</span></a><a href="/opportunity">Owner console</a></header>
+<main class="wrap">
+<section class="card">
+<p class="label">Owner workspace</p>
+<h1>Business Management Intake</h1>
+<p>Record and review onboarding requests privately. Nothing here purchases, charges, activates, or sends messages on behalf of a business.</p>
+<p id="status" class="status" role="status" aria-live="polite">Checking owner access…</p>
+<a id="signin" class="button" href="/opportunity" hidden>Open owner sign-in</a>
+<button id="reload" type="button" class="button" hidden>Try again</button>
+<form id="intake" hidden>
+<label for="business">Business name</label>
+<input id="business" name="business" type="text" minlength="2" maxlength="120" required>
+<label for="scope">Requested monitoring and coordination</label>
+<textarea id="scope" name="scope" minlength="5" maxlength="1000" aria-describedby="safe-note" required></textarea>
+<p id="safe-note" class="note">Do not enter passwords, payment data, confidential records, or customer contact details.</p>
+<button class="button" type="submit">Save intake</button>
+</form>
+</section>
+<section id="records" class="card intake" hidden aria-labelledby="records-title">
+<h2 id="records-title">Recent onboarding requests</h2>
+<div id="items"></div>
+</section>
+<noscript><p>This workspace requires JavaScript. No records are displayed without owner access.</p></noscript>
+</main>
+<footer><strong>Superior ProConnect Network</strong></footer>
+</body>
+</html>

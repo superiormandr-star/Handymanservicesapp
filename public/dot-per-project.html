@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#071a35"><meta name="referrer" content="same-origin">
+<title>Per Project Managed Bid Desk | Superior ProConnect</title>
+<link rel="icon" href="/icons/icon-192.png"><link rel="stylesheet" href="/bid-intelligence.css">
+<link rel="stylesheet" href="/dot-per-project.css">
+<script type="module" src="/dot-per-project.js"></script>
+</head>
+<body class="bid-page">
+<header class="bid-header"><a href="/" class="bid-brand"><img class="project-logo" src="/logos/Superior_ProConnect_Master.jpg" alt="" width="52" height="52"><span>SUPERIOR<br><strong>PROCONNECT</strong><small class="company-network-name">NETWORK</small></span></a><a class="bid-back" href="/bid-intelligence.html">Back to Bids</a></header>
+<main class="bid-wrap">
+<section class="bid-section" aria-labelledby="title"><p class="bid-kicker">SUPERIOR PROCONNECT · BIDS</p><h1 id="title">Per Project Managed Bid Desk</h1><p>Administrative bid support for one project: scope review, bid package preparation, scheduling and submission support. You review and approve the final bid.</p>
+<form id="calculator" class="project-panel">
+<h2>Estimate the fee</h2>
+<label for="project-value">Project value (USD)</label>
+<input id="project-value" name="projectValue" type="text" inputmode="decimal" maxlength="18" placeholder="200000.00" required aria-describedby="calculator-example">
+<p id="calculator-example">For a $200,000 project: $2,000 upfront, plus $2,000 if awarded at that value.</p>
+<button class="bid-button" type="submit">Calculate</button>
+<p id="fee-result" role="status" aria-live="polite"></p>
+<p>The upfront fee is 1% of project value. The success fee is 1% of the awarded value if you win; the amount shown assumes an award at the value entered. This page does not accept payments.</p>
+</form>
+</section>
+<section class="project-panel" aria-labelledby="requests-heading"><h2 id="requests-heading">Your project requests</h2>
+<div id="access"><label for="access-key">Private customer access key</label><input id="access-key" type="password" autocomplete="off" spellcheck="false" maxlength="64">
+<button id="load-projects" class="bid-outline" type="button">View my requests</button><p>Need an access key? <a href="/#customers">Open the customer account portal</a>.</p></div>
+<p id="project-status" role="status" aria-live="polite"></p>
+<form id="request-project" hidden>
+<h3>Request bid support</h3>
+<label>Project name<input name="title" minlength="5" maxlength="120" required></label>
+<label>Project location<input name="location" minlength="2" maxlength="140" required></label>
+<label>Bid due date (optional)<input name="bidDueDate" type="date"></label>
+<label>Scope and support needed<textarea name="scope" minlength="20" maxlength="1800" rows="4" required></textarea></label>
+<p>Use the project value in the calculator above. Submitting records your request only. It does not start work, send a bid, or charge you.</p>
+<button class="bid-button" type="submit">Save project request</button>
+</form>
+<ul id="project-list" class="project-list"></ul>
+</section>
+</main>
+<footer class="bid-footer"><div class="bid-wrap"><strong>SUPERIOR PROCONNECT NETWORK</strong><p>Where Resources Find Their Source.</p></div></footer>
+</body></html>

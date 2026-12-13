@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Superior Offline Estimate</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:1rem;max-width:44rem;background:#071a35;color:#f6f8fb;font:16px/1.5 system-ui,sans-serif}h1{font-size:1.7rem}label{display:block}input,textarea,select,button{display:block;font:inherit;min-height:44px;padding:.55rem;border-radius:.45rem;margin:.1rem 0 .75rem;max-width:100%}input,textarea,select{width:100%}textarea{min-height:90px}button{color:#071a35;background:#ebc879;border:0;font-weight:700}fieldset{border:1px solid #72839b;margin:.8rem 0}footer{margin-top:1rem;color:#c6d4e4}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.7rem}
+</style>
+<h1>Superior Offline Estimate</h1><p id="offline-ready" role="status">Preparing this browser for offline use…</p>
+<p>Offline mode calculates from your figures. It does not use AI, look up rates, or send anything. Save the PDF before closing the page; job entries are not stored automatically.</p>
+<form id="estimate"><label>Job name or customer<input id="job" required maxlength="100" placeholder="Kitchen sink replacement"></label>
+<label>Scope and exclusions<textarea id="scope" maxlength="4000" placeholder="Replace sink. Customer supplies fixture. Existing drain stays."></textarea></label>
+<div id="lines"></div><button id="add" type="button">Add cost item</button>
+<label>Notes and assumptions<textarea id="notes" maxlength="2000"></textarea></label>
+<p id="total" role="status"></p><button>Download estimate PDF</button></form>
+<footer>Superior ProConnect · Private draft on this device</footer>
+<script type="module" src="/estimate-offline/worksheet.mjs"></script></html>

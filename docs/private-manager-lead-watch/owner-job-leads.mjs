@@ -3,12 +3,13 @@ const job = /\b(job leads?|project leads?|public works projects?|government proj
 const other = /\b(?:saved|my posted|already sent|customer complaints|hiring|employees?|hourly|full.time|part.time|employment|manager job|job board settings|supplier|material prices?|generate|design|flyer|logo|(?:save|add|record|email|send|contact|publish|post|edit|delete) (?:a |the |this |my |these )?(?:new )?(?:jobs?|leads?))\b/i;
 export function leadIntent(prompt) {
   const t=prompt.trim();
-  if (!verb.test(t) || !job.test(t) || other.test(t) ||
+  if (!verb.test(t) || (!job.test(t) && !/\b(?:nextdoor|find (?:some |me )?work)\b/i.test(t)) || other.test(t) ||
       /^(?:how|why|where) (?:do|can|does|should) (?:i|you|the manager)\b/i.test(t)) return null;
   if (/\b(public works (?:bids?|solicitations?)|county bids?)\b/i.test(t)) return null;
+  if (/\bnextdoor\b/i.test(t)) return 'nextdoor';
   if (/\b(private|homeowner|residential|no (?:bids?|public works))\b/i.test(t)) return 'private';
   if (/\b(public works|government projects?|public bids?)\b/i.test(t)) return 'public';
-  return 'all';
+  return 'private';
 }
 const formatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 const line=(v,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):'';
@@ -40,11 +41,11 @@ export async function ownerJobLeads(prompt,db,now=new Date()) {
   const seen=new Set(), matches=[];
   for(const raw of list.slice(0,20)){
     const l=checkedLead(raw,+now);
-    if(!l||(intent!=='all'&&intent!==l.kind)||seen.has(l.url)||detected.length&&!detected.some(([,re])=>re.test(l.title+' '+l.scope)))continue;
+    if(!l||(intent==='nextdoor'?l.kind!=='private'||!/(^|\.)nextdoor\.com$/.test(new URL(l.url).hostname):intent!==l.kind)||seen.has(l.url)||detected.length&&!detected.some(([,re])=>re.test(l.title+' '+l.scope)))continue;
     seen.add(l.url);matches.push(l);
   }
   const checked=formatter.format(last);
-  if (!matches.length) return {reply:'No new '+(intent==='private'?'private jobs':intent==='public'?'public projects':'jobs')+' matched your filters in the local watch’s '+checked+' check. This is the latest completed check, not a live search.'};
+  if (!matches.length) return {reply:'No new '+(intent==='nextdoor'?'private jobs from Nextdoor':intent==='public'?'public projects':'private jobs')+' matched your filters in the local watch’s '+checked+' check. This is the latest completed check, not a live search.'};
   const summaries=matches.slice(0,6).map(l=>l.title+' in '+l.city+' ('+(l.kind==='public'?'public bid':'private project')+'). '+l.contact+': '+l.phone+'.');
   const sources=matches.slice(0,6).map(l=>({title:l.title+' · '+l.city,url:l.url,description:[l.kind==='public'?'Public bid':'Private project',l.scope,l.detail,'Posted '+l.date,l.contact+' '+l.phone].filter(Boolean).join(' · ')}));
   return {reply:'From the local lead watch’s '+checked+' check: '+summaries.join(' ')+' Open the original posting to confirm it’s still open. I haven’t contacted anyone.',sources};

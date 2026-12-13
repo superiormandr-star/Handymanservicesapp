@@ -1,0 +1,19 @@
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -3,6 +3,7 @@
+ import { accessOwner, standalonePage, standaloneManifest } from './standalone.mjs';
+ import { checkOperations } from './operations.mjs';
+ import { ownerAdvice, ownerStructured } from './owner-advice.mjs';
++import { ownerJobLeads } from './owner-job-leads.mjs';
+ 
+ const sources = new Set(['command-center', 'proconnect-one', 'proconnect-two']);
+ const rows = async (db, sql, ...params) => (await db.prepare(sql).bind(...params).all()).results;
+@@ -74,7 +75,7 @@
+   const prompt = string(data.prompt);
+   if (!prompt) return json({error:'Enter a message.'}, 400);
+   if (source === 'command-center') {
+-    const answer = await ownerAdvice(prompt);
++    const answer = await ownerJobLeads(prompt, env.DB) ?? await ownerAdvice(prompt);
+     if (answer) {
+       await env.DB.prepare('INSERT INTO business_manager_messages(source,prompt,reply) VALUES(?,?,?)')
+         .bind(source,prompt,answer.reply).run();

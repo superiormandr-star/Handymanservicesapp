@@ -1,0 +1,14 @@
+import { readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import {join} from 'node:path';
+const [, , target]=process.argv;
+if(!target)throw Error('Provide a pinned Command Center source directory.');
+const path=join(target,'owner-entry.mjs');
+let source=readFileSync(path,'utf8');
+if(source.includes('owner-workdesk.mjs'))throw Error('Work Desk overlay already applied.');
+const exact=(old,value)=>{if(source.split(old).length!==2)throw Error('Unexpected base: '+old);source=source.replace(old,value);};
+exact("import legacy from './entry.mjs';","import legacy from './entry.mjs';\nimport {workdesk} from './owner-workdesk.mjs';");
+exact('</head><body>','<script src="/owner-manager-workdesk.js" defer></script></head><body>');
+exact('<main aria-label="AI Business Manager">','<main aria-label="AI Business Manager"><details class="manager-tools" id="owner-workdesk"><summary>Work Desk: Leads, estimates &amp; follow-ups</summary><p>Review the daily brief and prepare replies without sending anything.</p></details>');
+exact("  const {pathname}=new URL(request.url);","  const work = await workdesk(request,env,()=>personalSession(request,env,ctx),(payload)=>legacy.fetch(new Request(new URL('/api/admin/business-manager',request.url),{method:'POST',headers:{cookie:request.headers.get('cookie')??'',origin:new URL(request.url).origin,'content-type':'application/json'},body:JSON.stringify(payload)}),env,ctx)); if(work)return work;\n  const {pathname}=new URL(request.url);");
+for(const name of ['owner-workdesk.mjs','owner-workdesk-ui.mjs'])copyFileSync(new URL(name,import.meta.url),join(target,name));
+writeFileSync(path,source);

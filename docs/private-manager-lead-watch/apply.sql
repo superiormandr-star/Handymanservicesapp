@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS owner_local_job_watch (id INTEGER PRIMARY KEY CHECK (id=1), checked_at TEXT NOT NULL, leads_json TEXT NOT NULL CHECK (length(leads_json)<=24000 AND json_valid(leads_json) AND json_type(leads_json)='array'));

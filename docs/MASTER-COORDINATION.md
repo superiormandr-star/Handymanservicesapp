@@ -116,3 +116,7 @@ Append dated UTC entries with actor, work ID, source commit, actual change, test
 - GitHub: `dot-personal-avatar-20261214` at `bb0d38a52d4b5a06cc19026ffe37d6a4956bbf72`.
 - Cloudflare `superior-command-center`: version `04924bb0-db64-4c42-be56-7a5267a84411` at 100%, deployment `79f5f931-3906-4786-b430-7329d3127f2a`. Rollback checkpoint `ea357151-102a-4eb3-a2b5-d511dba32140`. Only the three Personal modules changed; binding and runtime comparisons matched. No database or authentication changes.
 - Isolated: 12 automated checks plus Chromium mobile-width checks at 360, 390 and 430 px. Outfit switching, portrait motion, user-controlled voice submission, and existing Personal sign-in gates verified. Real device speech, realistic full-body animation and phoneme-level lip synchronization not verified or shipped. No new paid service.
+
+### 2026-12-14 — Personal avatar motion follow-up
+- Verified visual transform changes during a dance action, including when idle motion is off and the speech state is active. Greeting uses a distinct raised-hand portrait. Device Reduce Motion is respected. Mobile-emulated widths: 360/390/430; 12 route and voice checks passed.
+- Cloudflare v102 `0c5c5fe9-9f41-4dcf-90e7-6bc4adcf6ced` at 100%, deployment `300c3b0c-edf5-4c37-ac89-1c9832ec4fe9`; GitHub `c3da47a4618d2c2e78ae3ef826109c6d1329a234`. Only Personal JS and page styling changed; auth, Worker bindings and runtime unchanged. Real Samsung playback remains unverified.
